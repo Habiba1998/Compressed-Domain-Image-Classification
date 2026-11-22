@@ -126,7 +126,12 @@ M3 (Wk 9) -- planned   & \todo{task} & \todo{task} & \todo{task} \\
 
 \section{Next Steps}
 \label{sec:next}
-\todo{Concrete plan for Weeks 7--9.}
+In accordance with the Milestone 3 deliverables for Weeks 7--9, our team will execute the following plan:
+\begin{enumerate}[leftmargin=*]
+    \item \textbf{Final RGB Baseline Benchmarking (Student A):} Finalize the RGB ResNet-18 evaluation by recording end-to-end latency (explicitly breaking down JPEG decoding time plus model inference time) across different batch sizes and compression qualities.
+    \item \textbf{Final DCT-Domain Classifier Optimization (Student B):} Refine the DCT-domain classifier architecture, tune learning rate schedules, and train the final model checkpoint to maximize classification accuracy while preserving parameter parity with the baseline.
+    \item \textbf{Full Trade-off Table \& DCT Band Ablation (Student C):} Compile the complete accuracy-vs.-speed comparison table and conduct an ablation study on DCT frequency bands (evaluating the impact of keeping only DC and low-frequency coefficients vs.\ full $8\times8$ frequency bands) for the final report and demo.
+\end{enumerate}
 
 \bibliographystyle{unsrtnat}
 \bibliography{references}
