@@ -204,7 +204,6 @@ Requirements: Python 3, PyTorch, torchvision, NumPy, SciPy, Pillow, tqdm, matplo
 | RGB ResNet baseline | _to be filled_ | _to be filled_ | _to be filled_ |
 | DCT-domain `LateConcat` | 11,963,341 | _to be filled after training_ | _to be filled_ |
 
-Inference time, throughput and the frequency-band ablation (Approach 3) are not measured by the notebooks above and still need to be added.
 
 ### 7.6 Limitations
 
