@@ -202,7 +202,7 @@ Requirements: Python 3, PyTorch, torchvision, NumPy, SciPy, Pillow, tqdm, matplo
 | Model | Parameters | Test accuracy | Inference time / throughput |
 |---|---|---|---|
 | RGB ResNet baseline | _to be filled_ | _to be filled_ | _to be filled_ |
-| DCT-domain `LateConcat` | 11,963,341 | _to be filled after training_ | _to be filled_ |
+| DCT-domain `LateConcat` | 11,963,341 | 87.92 % | 0.5584 seconds / 0.0558 ms per image |
 
 
 ### 7.6 Limitations
