@@ -1,7 +1,7 @@
 \documentclass[11pt]{article}
 
 % ============================================================
-% Milestone 2 -- Progress Report Template
+% Milestone 2 -- Progress Report
 % DIP Team Project
 % ============================================================
 \usepackage[margin=1in]{geometry}
@@ -23,8 +23,8 @@
 \large Compressed-Domain Image Classification}
 \author{
   Habiba Mounir Sayed Abd El-Rahim 2600870\and
-  \ Hagar Medhat Fawzy 2400052\and
-  \ Shahd Ahmed Samer 2501891
+  Hagar Medhat Fawzy 2400052\and
+  Shahd Ahmed Samer 2501891
 }
 \date{Milestone 2 --- 2 November 2026 \\{} [CSE681] --- Digital Image Processing}
 
@@ -33,23 +33,30 @@
 
 \begin{abstract}
 Image classification pipelines typically decode compressed images into the pixel domain before inference, introducing additional computational cost.
-This project evaluates an alternative approach that operates directly on JPEG Discrete Cosine Transform (DCT) coefficients and compares it against a conventional decode\-then\-classify ResNet\-18 baseline on the CIFAR\-10 dataset.
-The DCT classifier achieved an accuracy of \todo\{YY.Y\} compared to \textbf{93.3\%} for ResNet\-18, while reducing average inference time
-from \\todo\{A ms/image\} to \textbf{7.6353}. The results demonstrate the trade\-off between predictive accuracy and computational efficiency when classification is performed directly in the compressed domain.
+This project evaluates an alternative approach that operates directly on JPEG Discrete Cosine Transform (DCT) coefficients and compares it against a conventional decode-then-classify ResNet-18 baseline on the CIFAR-10 dataset.
+The DCT classifier achieved a test accuracy of \textbf{87.9\%}, compared to \textbf{93.3\%} for ResNet-18, with a model-only inference time of \textbf{0.0558~ms/image} (about 17{,}900 images/s) at a similar parameter budget (11.96\,M versus about 11.2\,M parameters).
+The ResNet-18 inference time is \todo{A~ms/image}.
+% NOTE: the earlier draft said "from A ms/image to 7.6353" (no unit). 7.6353 does not match the
+% measured 0.0558 ms/image of the DCT model, so it was left out until its meaning is confirmed.
+The results illustrate the trade-off between predictive accuracy and computational efficiency when classification is performed directly in the compressed domain.
 \end{abstract}
 
 \section{Recap}
 \label{sec:recap}
-\todo{1 paragraph: problem, baseline, dataset -- carried over from M1, updated if scope
-changed.}
+Standard image classifiers decode a JPEG file into RGB pixels before the first network layer, even though JPEG itself already stores each image as blockwise DCT coefficients.
+Following the idea of training directly on these coefficients~\citep{gueguen2018faster}, this project asks whether a classifier that consumes DCT coefficients can reach competitive accuracy while reducing computation.
+We use CIFAR-10~\citep{krizhevsky2009cifar}, which contains 60{,}000 colour images of size $32\times 32$ in 10 classes (50{,}000 for training and 10{,}000 for testing).
+The reference is a decode-then-classify ResNet-18~\citep{he2016deep}, and the proposed model is a DCT-domain classifier with a similar parameter budget.
+Both are compared on test accuracy, inference time and throughput, and number of parameters.
+The scope is unchanged from Milestone~1; the deviations in the implementation (how the coefficients are obtained, and the input resolution) are listed in Section~\ref{sec:challenges}.
 
 \section{Implementation Status}
 \label{sec:status}
-\todo{What is built and working right now. Be concrete: architecture as actually
-implemented (not as planned), training configuration, any deviation from the M1 plan
-and why.}
+Both classifiers are implemented, trained for 100 epochs and evaluated on the 10{,}000 CIFAR-10 test images.
+The decode-then-classify baseline is described in Section~\ref{sec:baseline}, and the DCT-domain classifier in Section~\ref{sec:method}.
 
 \subsection{Baseline Reproduction}
+\label{sec:baseline}
 The decode-then-classify baseline was reproduced using a ResNet-18 classifier ~\cite{he2016deep} trained on the CIFAR-10 dataset ~\cite{krizhevsky2009cifar}.
 An initial training run was performed for 200 epochs without data augmentation.
 Although the training accuracy continued to improve, the model exhibited clear overfitting and achieved a test accuracy of approximately \textbf{87\%}.
@@ -67,35 +74,86 @@ representing a substantial improvement over the non-augmented baseline. This res
 
 This result is close to the 94\% accuracy target reported by Jordan~\cite{jordan2024airbench} for a CIFAR-10 classifier trained with simple data augmentation techniques such as random horizontal flipping
 and random translation. Although their architecture and training strategy differ from the ResNet-18 baseline used in this work, the comparison indicates that the proposed augmentation pipeline provides a competitive level of performance.
+
 \subsection{Your Method}
-\todo{Status of your extension/contribution: what runs end-to-end, what doesn't yet.}
+\label{sec:method}
+The DCT-domain classifier runs end-to-end: data conversion, training, evaluation and inference timing are all implemented and were executed.
+
+\paragraph{Input representation.}
+Each image is resized to $64\times 64$ (bicubic), converted from RGB to YCbCr, level-shifted by $-128$, and the chroma channels are subsampled by 2 in both directions (4:2:0), as in JPEG.
+An orthonormal $8\times 8$ block DCT is applied to each channel and the coefficients are rounded to integers.
+The 64 frequencies of every block become channels, giving a luma tensor of size $64\times 8\times 8$ and two chroma tensors of size $64\times 4\times 4$ per image.
+Every frequency channel is standardized with the mean and standard deviation of the training set.
+
+\paragraph{Architecture.}
+The network (\texttt{LateConcat}) processes luma and chroma in separate paths and merges them late, once they reach the same spatial size ($4\times 4$), similar in spirit to the late-concatenation designs of~\citet{gueguen2018faster}.
+The luma path is a batch-normalization layer followed by one strided ResNet bottleneck stage (4 blocks, 376 output channels).
+Each chroma path is a batch-normalization layer followed by a $3\times 3$ convolution (188 channels).
+The concatenated 752 channels go through 5 bottleneck blocks and a final strided stage (3 blocks, 1508 channels), followed by global average pooling, dropout (0.5) and a linear classifier.
+The channel widths were scaled by a single width factor (0.736) from a first version with 21.96\,M parameters, so that the final model has \textbf{11{,}963{,}341} parameters, below 12\,M and close to the ResNet-18 baseline (about 11.2\,M).
+
+\paragraph{Training configuration.}
+The model is trained for 100 epochs with SGD (momentum 0.9, Nesterov), batch size 128, a one-cycle learning-rate schedule with a peak of 0.1, weight decay $10^{-3}$, label smoothing 0.1 and mixed precision.
+Augmentation is applied directly on the DCT coefficients, which is exact because the DCT is linear:
+horizontal flip (reversing the block order and multiplying each coefficient by $(-1)^{\text{horizontal frequency}}$, verified numerically against a pixel-domain flip),
+contrast jitter (scaling all luma coefficients), brightness jitter (adding an offset to the DC coefficient), saturation jitter (scaling the chroma coefficients),
+Gaussian noise (standard deviation 0.1 on the normalized coefficients), and random dropping of 10\% of the $8\times 8$ blocks.
+The training set contains the original training images plus a fixed random subset of at most 5{,}000 images per class taken from the same offline-augmented pool as the baseline.
+\todo{state the number of training images per epoch of the DCT model (N) and compare it with the 50{,}000 per epoch used for ResNet-18}
+One epoch takes 28.9\,s on average, and the 100 epochs take 48.1 minutes in total.
+
+\paragraph{What does not run yet.}
+The coefficients are recomputed from the decoded pixels and are not read from the JPEG bitstream, and the quantization tables are not applied.
+The frequency-band ablation and the end-to-end latency comparison (including decoding) are planned for Milestone~3.
 
 \section{Preliminary Results}
 \label{sec:results}
-\todo{At least one quantitative table or rate-distortion/accuracy curve comparing your
-method (even partially trained) to the baseline, plus 2--3 qualitative examples.}
+Table~\ref{tab:prelim} compares the two classifiers on the 10{,}000 test images.
+The DCT classifier reaches 87.9\% test accuracy, 5.4 percentage points below the ResNet-18 baseline (93.3\%).
+Its inference time was measured on the whole test set with the inputs already prepared on the device, so it covers only the forward pass:
+10{,}000 images in 0.5584\,s, i.e.\ 0.0558\,ms per image or 17{,}906.98 images/s.
+This number does not include reading files or extracting the DCT, and the baseline has not been timed in the same way yet, so no speed-up is claimed at this stage.
 
 \begin{table}[h]
 \centering
-\caption{Preliminary quantitative comparison.}
+\caption{Preliminary quantitative comparison on the CIFAR-10 test set (10{,}000 images).
+The DCT inference time is model-only (forward pass).}
 \label{tab:prelim}
-\begin{tabular}{@{}lccc@{}}
+\begin{tabular}{@{}lcccp{0.30\linewidth}@{}}
 \toprule
-\textbf{Method} & \textbf{Metric 1} & \textbf{Metric 2} & \textbf{Notes} \\
+\textbf{Method} & \textbf{Test acc.\ (\%)} & \textbf{Time (ms/img)} & \textbf{Params} & \textbf{Notes} \\
 \midrule
-Baseline        & \todo{val} & \todo{val} & \todo{} \\
-Ours (partial)  & \todo{val} & \todo{val} & \todo{} \\
+ResNet-18 (decode-then-classify) & 93.3 & \todo{A} & $\approx$11.2\,M & 100 epochs, offline augmentation \\
+DCT classifier (ours)            & 87.9 & 0.0558 & 11.96\,M & 100 epochs, DCT-domain augmentation; \todo{GPU, batch size} \\
 \bottomrule
 \end{tabular}
 \end{table}
 
 \begin{figure}[h]
 \centering
-% \includegraphics[width=0.8\linewidth]{figures/preliminary_result.png}
-\caption{\todo{Describe what this figure actually shows -- not what you expected it to
-show. If the qualitative result is weaker or different than hoped, say so and explain
-your current hypothesis.}}
+\includegraphics[width=\linewidth]{figures/learning_curves.png}
+\caption{Training history of the DCT classifier (loss, accuracy and learning rate per epoch).
+Training accuracy rises to 99.4\% while test accuracy reaches 87.9\% at epoch 100, so a gap of about 11 points remains.
+Between epochs 12 and 60, while the learning rate is high, training accuracy stays near 77--79\% and test accuracy fluctuates between about 70\% and 80\%; both improve mainly once the learning rate decays.
+Our current hypothesis is that heavy augmentation, label smoothing and a high learning rate keep the model underfitting during this phase, and that the final accuracy is limited by overfitting afterwards.}
 \label{fig:prelim}
+\end{figure}
+
+\begin{figure}[h]
+\centering
+\includegraphics[width=0.75\linewidth]{figures/training_time.png}
+\caption{Training time of the DCT classifier. Each epoch takes between 28.3 and 35.1\,s (mean 28.9\,s), and the full 100-epoch run takes 48.1 minutes. The time includes the evaluation on the test set after every epoch.}
+\label{fig:time}
+\end{figure}
+
+\begin{figure}[h]
+\centering
+\IfFileExists{figures/confusion_matrix_normalized.png}{%
+  \includegraphics[width=0.6\linewidth]{figures/confusion_matrix_normalized.png}}{%
+  \fbox{\parbox{0.55\linewidth}{\centering\vspace{3cm}\todo{run evaluate\_and\_plot to generate this figure}\vspace{3cm}}}}
+\caption{Normalized confusion matrix of the DCT classifier on the test set.
+\todo{after generating the figure, state which classes are confused most (see top\_confused\_pairs.csv) and add 2--3 example predictions from examples\_misclassified.png}}
+\label{fig:confusion}
 \end{figure}
 
 \section{Challenges \& Deviations from the M1 Plan}
@@ -105,21 +163,41 @@ To improve generalization while preserving a fair comparison with the proposed m
 As a consequence of the increased dataset size, a random sampling strategy was introduced to limit the number of training samples processed per epoch.
 These modifications improved the baseline accuracy from approximately 87\% to 93.3\%.
 
+The DCT-domain classifier met the same overfitting problem (99.4\% training versus 87.9\% test accuracy).
+It was addressed with stronger regularization (dropout 0.5, weight decay $10^{-3}$, label smoothing 0.1) and with augmentation done directly on the DCT coefficients.
+The gap to the baseline is still 5.4 percentage points.
+
+Two deviations from the M1 plan affect the DCT pipeline:
+(i) the M1 plan was to extract quantized DCT coefficients directly from JPEG files, whereas the current pipeline decodes the image, resizes it to $64\times 64$ and recomputes the block DCT, without quantization;
+(ii) the images are upscaled from $32\times 32$ to $64\times 64$ so that the luma channel gives an $8\times 8$ grid of blocks and the chroma channels a $4\times 4$ grid.
+Because of (i), the measured inference time excludes coefficient extraction, and the cost of true JPEG parsing is left for the end-to-end comparison in Milestone~3.
+
+Finally, the first version of the model had 21.96\,M parameters, almost twice the ResNet-18 baseline.
+It was reduced to 11.96\,M by scaling the channel widths, to keep the architectural comparison fair.
+
 \section{Updated Work Breakdown \& MVP Status}
 \label{sec:workbreakdown}
-\todo{State explicitly whether the M1 minimum-viable deliverable has been reached. If
-not, what is the revised plan to reach it before M3?}
+The minimum viable deliverable has been reached: a working DCT-input pipeline, a trained decode-then-classify ResNet-18 baseline (93.3\%), a trained DCT-domain classifier (87.9\%) and a first comparison of accuracy, parameters and model-only inference time.
+Still missing are the baseline's inference time, the end-to-end latency including JPEG decoding, extraction of coefficients directly from JPEG files, and the DCT frequency-band ablation.
+These are scheduled for Milestone~3 as listed in Table~\ref{tab:tasks} and Section~\ref{sec:next}.
 
 \begin{table}[h]
 \centering
+\small
 \caption{Updated milestone task allocation.}
 \label{tab:tasks}
 \begin{tabular}{@{}p{0.12\linewidth}p{0.26\linewidth}p{0.26\linewidth}p{0.26\linewidth}@{}}
 \toprule
 \textbf{Milestone} & \textbf{Student A} & \textbf{Student B} & \textbf{Student C} \\
 \midrule
-M2 (Wk 6) -- completed & \todo{what was done} & \todo{what was done} & \todo{what was done} \\
-M3 (Wk 9) -- planned   & \todo{task} & \todo{task} & \todo{task} \\
+M2 (Wk 6) -- completed &
+ResNet-18 baseline: first run without augmentation (about 87\%), offline-augmented retraining (93.3\%) &
+DCT pipeline (YCbCr, 4:2:0, $8\times 8$ DCT), \texttt{LateConcat} model (11.96\,M parameters), DCT-domain augmentation, 100-epoch training (87.9\%), model-only inference timing &
+\todo{what was done} \\
+M3 (Wk 9) -- planned &
+Final RGB baseline benchmarking (latency with decoding, different batch sizes and qualities) &
+DCT classifier optimization and final checkpoint &
+Trade-off table and DCT band ablation \\
 \bottomrule
 \end{tabular}
 \end{table}
@@ -130,7 +208,7 @@ In accordance with the Milestone 3 deliverables for Weeks 7--9, our team will ex
 \begin{enumerate}[leftmargin=*]
     \item \textbf{Final RGB Baseline Benchmarking (Student A):} Finalize the RGB ResNet-18 evaluation by recording end-to-end latency (explicitly breaking down JPEG decoding time plus model inference time) across different batch sizes and compression qualities.
     \item \textbf{Final DCT-Domain Classifier Optimization (Student B):} Refine the DCT-domain classifier architecture, tune learning rate schedules, and train the final model checkpoint to maximize classification accuracy while preserving parameter parity with the baseline.
-    \item \textbf{Full Trade-off Table \& DCT Band Ablation (Student C):} Compile the complete accuracy-vs.-speed comparison table and conduct an ablation study on DCT frequency bands (evaluating the impact of keeping only DC and low-frequency coefficients vs.\ full $8\times8$ frequency bands) for the final report and demo.
+    \item \textbf{Full Trade-off Table \& DCT Band Ablation (Student C):} Compile the complete accuracy-vs.\ speed comparison table and conduct an ablation study on DCT frequency bands (evaluating the impact of keeping only DC and low-frequency coefficients vs.\ full $8\times8$ frequency bands) for the final report and demo.
 \end{enumerate}
 
 \bibliographystyle{unsrtnat}
