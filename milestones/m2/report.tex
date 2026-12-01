@@ -34,10 +34,10 @@
 \begin{abstract}
 Image classification pipelines typically decode compressed images into the pixel domain before inference, introducing additional computational cost.
 This project evaluates an alternative approach that operates directly on JPEG Discrete Cosine Transform (DCT) coefficients and compares it against a conventional decode-then-classify ResNet-18 baseline on the CIFAR-10 dataset.
-The DCT classifier achieved a test accuracy of \textbf{87.9\%}, compared to \textbf{93.3\%} for ResNet-18, with a model-only inference time of \textbf{0.0558~ms/image} (about 17{,}900 images/s) at a similar parameter budget (11.96\,M versus about 11.2\,M parameters).
-The ResNet-18 inference time is \todo{A~ms/image}.
-% NOTE: the earlier draft said "from A ms/image to 7.6353" (no unit). 7.6353 does not match the
-% measured 0.0558 ms/image of the DCT model, so it was left out until its meaning is confirmed.
+The DCT classifier achieved a test accuracy of \textbf{87.9\%}, compared to \textbf{93.3\%} for ResNet-18, at a similar parameter budget (11.96\,M versus about 11.2\,M parameters).
+Its model-only inference time is \textbf{0.0558~ms/image} (about 17{,}900 images/s), against 0.29--0.34~ms/image for the ResNet-18 forward pass (about 5--6 times slower).
+The complete ResNet-18 pipeline needs 0.60--0.77~ms/image, of which 39--62\% is spent on data loading and JPEG decoding; the end-to-end time of the DCT pipeline has not been measured yet.
+% NOTE: the earlier draft said "from A ms/image to 7.6353" (no unit). 7.6353 matches none of the measured values, so it was left out.
 The results illustrate the trade-off between predictive accuracy and computational efficiency when classification is performed directly in the compressed domain.
 \end{abstract}
 
@@ -109,25 +109,56 @@ The frequency-band ablation and the end-to-end latency comparison (including dec
 \section{Preliminary Results}
 \label{sec:results}
 Table~\ref{tab:prelim} compares the two classifiers on the 10{,}000 test images.
-The DCT classifier reaches 87.9\% test accuracy, 5.4 percentage points below the ResNet-18 baseline (93.3\%).
-Its inference time was measured on the whole test set with the inputs already prepared on the device, so it covers only the forward pass:
-10{,}000 images in 0.5584\,s, i.e.\ 0.0558\,ms per image or 17{,}906.98 images/s.
-This number does not include reading files or extracting the DCT, and the baseline has not been timed in the same way yet, so no speed-up is claimed at this stage.
+The DCT classifier reaches 87.9\% test accuracy in its best run (run~A), 5.4 percentage points below the ResNet-18 baseline (93.3\%); a second run (run~B) reached 83.9\%.
+The inference times are totals over the whole test set divided by 10{,}000.
+The DCT forward pass takes 0.5584\,s (0.0558\,ms per image, 17{,}906.98 images/s), whereas the ResNet-18 forward pass takes 3.359\,s with 4 data-loader workers and 2.895\,s with none, i.e.\ the DCT model is about 5.2--6.0 times faster model-only.
+For ResNet-18 the complete pipeline (data loading and JPEG decoding, host-to-GPU copy, inference) takes 6.014\,s and 7.702\,s respectively, and loading and decoding alone account for 38.5\% and 61.6\% of it (Figure~\ref{fig:breakdown}).
+The DCT pipeline has not been timed end-to-end, so no end-to-end speed-up is claimed at this stage: its coefficients are currently recomputed from decoded pixels, and the cost of true JPEG coefficient extraction is still to be measured.
+\todo{confirm that the DCT and ResNet-18 timings were run on the same GPU, with the same batch size and precision; state the GPU name}
 
-\begin{table}[h]
+\begin{table}[ht]
 \centering
-\caption{Preliminary quantitative comparison on the CIFAR-10 test set (10{,}000 images).
-The DCT inference time is model-only (forward pass).}
+\small
+\setlength{\tabcolsep}{4pt}
+\caption{Preliminary quantitative comparison on the CIFAR-10 test set (10{,}000 images). Model-only time is the forward pass; end-to-end includes data loading and decoding. Run~B is assumed to have the same architecture and therefore the same model-only time as run~A.}
 \label{tab:prelim}
-\begin{tabular}{@{}lcccp{0.30\linewidth}@{}}
+\begin{tabular}{@{}lccccp{0.22\linewidth}@{}}
 \toprule
-\textbf{Method} & \textbf{Test acc.\ (\%)} & \textbf{Time (ms/img)} & \textbf{Params} & \textbf{Notes} \\
+\textbf{Method} & \textbf{Acc.\ (\%)} & \textbf{Model-only} & \textbf{End-to-end} & \textbf{Params} & \textbf{Notes} \\
+ & & \textbf{(ms/img)} & \textbf{(ms/img)} & & \\
 \midrule
-ResNet-18 (decode-then-classify) & 93.3 & \todo{A} & $\approx$11.2\,M & 100 epochs, offline augmentation \\
-DCT classifier (ours)            & 87.9 & 0.0558 & 11.96\,M & 100 epochs, DCT-domain augmentation; \todo{GPU, batch size} \\
+ResNet-18, 4 workers & 93.3 & 0.336 & 0.601 & $\approx$11.2\,M & 100 epochs, offline augmentation \\
+ResNet-18, 0 workers & 93.3 & 0.290 & 0.770 & $\approx$11.2\,M & same model \\
+DCT classifier, run A (ours) & 87.9 & 0.0558 & not measured & 11.96\,M & 100 epochs, DCT-domain augmentation \\
+DCT classifier, run B (ours) & 83.9 & 0.0558 & not measured & 11.96\,M & best epoch 97, final 83.7\% \\
 \bottomrule
 \end{tabular}
 \end{table}
+
+\begin{figure}[ht]
+\centering
+\includegraphics[width=\linewidth]{figures/01_accuracy_curves.png}
+\caption{Train and test accuracy per epoch of ResNet-18 and the two DCT runs.
+ResNet-18 jumps from about 84\% to above 91\% test accuracy when its learning rate drops at epoch 50 (step schedule 0.1, 0.01, 0.001) and ends at 93.3\%.
+The DCT runs stay between about 70\% and 80\% test accuracy until the one-cycle learning rate has decayed substantially and only then improve, ending at 87.9\% (run~A) and 83.9\% (run~B).
+All models reach almost 100\% training accuracy, so the gap between training and test accuracy at the end is 6.7 points for ResNet-18 and 11.5 and 15.8 points for the DCT runs.}
+\label{fig:acc}
+\end{figure}
+
+\begin{figure}[ht]
+\centering
+\includegraphics[width=0.85\linewidth]{figures/07_end_to_end_breakdown.png}
+\caption{Time to process the 10{,}000 test images. For ResNet-18 the bars are split into data loading and decoding, host-to-GPU copy and model inference (the remainder is other overhead); the DCT bar is the forward pass only because its end-to-end time has not been measured.
+Data loading and decoding cost ResNet-18 2.31\,s with 4 workers and 4.74\,s with none, more than the DCT forward pass takes in total (0.56\,s).}
+\label{fig:breakdown}
+\end{figure}
+
+\begin{figure}[ht]
+\centering
+\includegraphics[width=0.7\linewidth]{figures/08_accuracy_vs_speed.png}
+\caption{Accuracy versus model-only inference time. The DCT classifier is roughly 5--6 times faster than ResNet-18 in the forward pass but 5.4 (run~A) to 9.5 (run~B) percentage points less accurate, so on these numbers it does not yet match the baseline's accuracy.}
+\label{fig:tradeoff}
+\end{figure}
 
 \begin{figure}[h]
 \centering
@@ -178,7 +209,7 @@ It was reduced to 11.96\,M by scaling the channel widths, to keep the architectu
 \section{Updated Work Breakdown \& MVP Status}
 \label{sec:workbreakdown}
 The minimum viable deliverable has been reached: a working DCT-input pipeline, a trained decode-then-classify ResNet-18 baseline (93.3\%), a trained DCT-domain classifier (87.9\%) and a first comparison of accuracy, parameters and model-only inference time.
-Still missing are the baseline's inference time, the end-to-end latency including JPEG decoding, extraction of coefficients directly from JPEG files, and the DCT frequency-band ablation.
+Still missing are the end-to-end latency of the DCT pipeline (the baseline's end-to-end breakdown already exists), a timing of both models under identical conditions, extraction of coefficients directly from JPEG files, and the DCT frequency-band ablation.
 These are scheduled for Milestone~3 as listed in Table~\ref{tab:tasks} and Section~\ref{sec:next}.
 
 \begin{table}[h]
@@ -191,7 +222,7 @@ These are scheduled for Milestone~3 as listed in Table~\ref{tab:tasks} and Secti
 \textbf{Milestone} & \textbf{Student A} & \textbf{Student B} & \textbf{Student C} \\
 \midrule
 M2 (Wk 6) -- completed &
-ResNet-18 baseline: first run without augmentation (about 87\%), offline-augmented retraining (93.3\%) &
+ResNet-18 baseline: first run without augmentation (about 87\%), offline-augmented retraining (93.3\%), first timing breakdown (decoding, host-to-GPU copy, inference; 4 and 0 workers) &
 DCT pipeline (YCbCr, 4:2:0, $8\times 8$ DCT), \texttt{LateConcat} model (11.96\,M parameters), DCT-domain augmentation, 100-epoch training (87.9\%), model-only inference timing &
 \todo{what was done} \\
 M3 (Wk 9) -- planned &
