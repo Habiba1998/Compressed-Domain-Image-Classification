@@ -1,0 +1,72 @@
+{
+ "summary": {
+  "ResNet-18": {
+   "best_test_acc": 0.9333,
+   "best_epoch": 92,
+   "final_test_acc": 0.9333,
+   "final_train_acc": 1.0,
+   "gap": 0.06669999999999998
+  },
+  "DCT run B": {
+   "best_test_acc": 0.8387,
+   "best_epoch": 97,
+   "final_test_acc": 0.837,
+   "final_train_acc": 0.9953,
+   "gap": 0.1583
+  }
+ },
+ "rows": [
+  {
+   "model": "ResNet-18 (AMP, batch 128)",
+   "params": "about 11.2 M",
+   "best_test_acc_pct": 93.33,
+   "best_epoch": 92,
+   "final_test_acc_pct": 93.33,
+   "final_train_acc_pct": 100.0,
+   "model_only_ms_per_img": 0.1242,
+   "model_only_fps": 8054,
+   "end_to_end_ms_per_img": 0.5773,
+   "end_to_end_fps": 1732,
+   "model_only_speedup_vs_dct": 2.22
+  },
+  {
+   "model": "ResNet-18 (4 workers)",
+   "params": "about 11.2 M",
+   "best_test_acc_pct": 93.33,
+   "best_epoch": 92,
+   "final_test_acc_pct": 93.33,
+   "final_train_acc_pct": 100.0,
+   "model_only_ms_per_img": 0.3359,
+   "model_only_fps": 2977,
+   "end_to_end_ms_per_img": 0.6014,
+   "end_to_end_fps": 1663,
+   "model_only_speedup_vs_dct": 6.01
+  },
+  {
+   "model": "ResNet-18 (0 workers)",
+   "params": "about 11.2 M",
+   "best_test_acc_pct": 93.33,
+   "best_epoch": 92,
+   "final_test_acc_pct": 93.33,
+   "final_train_acc_pct": 100.0,
+   "model_only_ms_per_img": 0.2895,
+   "model_only_fps": 3455,
+   "end_to_end_ms_per_img": 0.7702,
+   "end_to_end_fps": 1298,
+   "model_only_speedup_vs_dct": 5.18
+  },
+  {
+   "model": "DCT run B",
+   "params": "11,963,341",
+   "best_test_acc_pct": 83.87,
+   "best_epoch": 97,
+   "final_test_acc_pct": 83.7,
+   "final_train_acc_pct": 99.53,
+   "model_only_ms_per_img": 0.0558,
+   "model_only_fps": 17907,
+   "end_to_end_ms_per_img": null,
+   "end_to_end_fps": null,
+   "model_only_speedup_vs_dct": 1.0
+  }
+ ]
+}
