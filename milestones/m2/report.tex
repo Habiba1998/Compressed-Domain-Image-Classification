@@ -16,6 +16,7 @@
 \usepackage{enumitem}
 \usepackage{xcolor}
 \usepackage{caption}
+\usepackage{float}
 
 \newcommand{\todo}[1]{\textcolor{red}{\textbf{[TODO: #1]}}}
 
@@ -131,7 +132,7 @@ DCT classifier, run B (ours) & 83.9 & 0.0558 & not measured & 11.96\,M & best ep
 \end{tabular}
 \end{table}
 
-\begin{figure}[ht]
+\begin{figure}[H]
 \centering
 \includegraphics[width=\linewidth]{figures/01_accuracy_curves.png}
 \caption{Train and test accuracy per epoch of ResNet-18 and the two DCT runs.
@@ -141,46 +142,29 @@ All models reach almost 100\% training accuracy, so the gap between training and
 \label{fig:acc}
 \end{figure}
 
-\begin{figure}[ht]
+\begin{figure}[H]
 \centering
-\includegraphics[width=0.85\linewidth]{figures/07_end_to_end_breakdown.png}
+\includegraphics[width=0.85\linewidth]{figures/07_end_to_end_breakdown.jpg}
 \caption{Time to process the 10{,}000 test images. For ResNet-18 the bars are split into data loading and decoding, host-to-GPU copy and model inference (the remainder is other overhead); the DCT bar is the forward pass only because its end-to-end time has not been measured.
-Data loading and decoding cost ResNet-18 2.31\,s with 4 workers and 4.74\,s with none, more than the DCT forward pass takes in total (0.56\,s).}
+Data loading and decoding cost of ResNet-18 4.4851\,s, the DCT forward pass takes in total (0.56\,s).}
 \label{fig:breakdown}
 \end{figure}
 
-\begin{figure}[ht]
+\begin{figure}[H]
 \centering
-\includegraphics[width=0.7\linewidth]{figures/08_accuracy_vs_speed.png}
-\caption{Accuracy versus model-only inference time. The DCT classifier is roughly 5--6 times faster than ResNet-18 in the forward pass but 5.4 (run~A) to 9.5 (run~B) percentage points less accurate, so on these numbers it does not yet match the baseline's accuracy.}
+\includegraphics[width=0.7\linewidth]{figures/08_accuracy_vs_speed.jpg}
+\caption{Accuracy versus model-only inference time. The DCT classifier is roughly 2--3 times faster than ResNet-18 but it does not yet match the baseline's accuracy.}
 \label{fig:tradeoff}
 \end{figure}
 
-\begin{figure}[h]
+\begin{figure}[H]
 \centering
-\includegraphics[width=\linewidth]{figures/learning_curves.png}
+\includegraphics[width=\linewidth]{figures/03_learning_rate.png}
 \caption{Training history of the DCT classifier (loss, accuracy and learning rate per epoch).
 Training accuracy rises to 99.4\% while test accuracy reaches 87.9\% at epoch 100, so a gap of about 11 points remains.
 Between epochs 12 and 60, while the learning rate is high, training accuracy stays near 77--79\% and test accuracy fluctuates between about 70\% and 80\%; both improve mainly once the learning rate decays.
 Our current hypothesis is that heavy augmentation, label smoothing and a high learning rate keep the model underfitting during this phase, and that the final accuracy is limited by overfitting afterwards.}
 \label{fig:prelim}
-\end{figure}
-
-\begin{figure}[h]
-\centering
-\includegraphics[width=0.75\linewidth]{figures/training_time.png}
-\caption{Training time of the DCT classifier. Each epoch takes between 28.3 and 35.1\,s (mean 28.9\,s), and the full 100-epoch run takes 48.1 minutes. The time includes the evaluation on the test set after every epoch.}
-\label{fig:time}
-\end{figure}
-
-\begin{figure}[h]
-\centering
-\IfFileExists{figures/confusion_matrix_normalized.png}{%
-  \includegraphics[width=0.6\linewidth]{figures/confusion_matrix_normalized.png}}{%
-  \fbox{\parbox{0.55\linewidth}{\centering\vspace{3cm}\todo{run evaluate\_and\_plot to generate this figure}\vspace{3cm}}}}
-\caption{Normalized confusion matrix of the DCT classifier on the test set.
-\todo{after generating the figure, state which classes are confused most (see top\_confused\_pairs.csv) and add 2--3 example predictions from examples\_misclassified.png}}
-\label{fig:confusion}
 \end{figure}
 
 \section{Challenges \& Deviations from the M1 Plan}
