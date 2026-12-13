@@ -1,0 +1,11 @@
+Device: cuda | batch size: 128 | mixed precision: True
+Validation Accuracy: 95.25%
+Total test images: 10000
+-------------------------------------------------------
+1. Data Load & JPEG Decode:  4.9243 s
+2. Host-to-GPU Copy:         0.0451 s
+3. Pure Model Inference:     1.2143 s
+   - Avg time per image:     0.1214 ms
+   - Pure Inference FPS:     8234.92
+-------------------------------------------------------
+Combined End-to-End Time:    6.1837 s
