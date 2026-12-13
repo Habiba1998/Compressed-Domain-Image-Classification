@@ -1,0 +1,162 @@
+\documentclass[11pt]{article}
+
+% ============================================================
+% Milestone 3 -- Final Report Template
+% DIP Team Project
+% ============================================================
+\usepackage[margin=1in]{geometry}
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage{amsmath,amssymb}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage[round]{natbib}
+\usepackage{hyperref}
+\hypersetup{colorlinks=true, linkcolor=blue!50!black, citecolor=blue!50!black, urlcolor=blue!50!black}
+\usepackage{enumitem}
+\usepackage{xcolor}
+\usepackage{caption}
+\usepackage{subcaption}
+
+\newcommand{\todo}[1]{\textcolor{red}{\textbf{[TODO: #1]}}}
+
+\title{\LARGE Compressed-Domain Image Classification \\[4pt]
+\large Final Report}
+\author{
+  Habiba Mounir Sayed Abd El-Rahim 2600870\and
+  Hagar Medhat Fawzy 2400052\and
+  Shahd Ahmed Samer 2501891
+}
+\date{Milestone 3 --- 18 December 2026 \\{} [CSE681] --- Digital Image Processing}
+
+\begin{document}
+\maketitle
+
+\begin{abstract}
+\todo{150--250 words. Problem, approach, dataset, headline quantitative result vs.
+the stated baseline/SOTA reference, and one-sentence takeaway. Write this last.}
+\end{abstract}
+
+\section{Introduction}
+\label{sec:intro}
+\todo{What problem, why it matters, what you did, and a one-paragraph summary of your
+findings (reviewers should be able to read the intro and abstract alone and know what
+you found).}
+
+\section{Related Work}
+\label{sec:related}
+\todo{Position your work relative to the references identified at M1 (and any added
+since). Group by theme, not by chronology. At least 2 references should be from
+2023--2026.}
+
+\section{Method}
+\label{sec:method}
+\todo{Describe your final approach precisely enough that another team could
+reimplement it: architecture, loss function(s), training procedure, hyperparameters.
+Use an algorithm block or architecture figure if it helps.}
+
+\begin{figure}[h]
+\centering
+% \includegraphics[width=0.85\linewidth]{figures/architecture.png}
+\caption{\todo{Architecture / pipeline diagram.}}
+\label{fig:arch}
+\end{figure}
+
+\section{Experimental Setup}
+\label{sec:setup}
+
+\subsection{Dataset}
+We conduct all experiments on the \textbf{CIFAR-10} dataset~\cite{krizhevsky2009cifar}, which comprises $60{,}000$ color images of resolution $32 \times 32$ across $10$ mutually exclusive classes ($50{,}000$ training images and $10{,}000$ test images). CIFAR-10 is publicly distributed for academic and non-commercial research (and commonly mirrored under the MIT license).
+
+To ensure an identical, strictly controlled data pipeline across both the spatial-domain RGB baseline and the compressed-domain DCT classifier, we perform the following offline JPEG encoding, augmentation, and preprocessing steps:
+\begin{itemize}
+    \item \textbf{JPEG Encoding:} All $50{,}000$ training images and $10{,}000$ test images are encoded and saved to disk in JPEG format at \texttt{quality=100}.
+    \item \textbf{Offline Data Augmentation Pool:} Each of the $50{,}000$ training images is augmented $N_{\text{aug}} = 5$ times using random padded cropping (\texttt{RandomCrop(32, padding=4)}) and random horizontal flipping (\texttt{RandomHorizontalFlip(p=0.5)}), and saved as JPEG files (\texttt{quality=100}). Concatenating the original and augmented sets yields a fixed training pool of $300{,}000$ JPEG images ($50{,}000$ original $+ 250{,}000$ augmented).
+    \item \textbf{Epoch Sampling \& Reproducibility:} During each training epoch, we sample a subset of $N = 50{,}000$ images without replacement (\texttt{RandomSampler} with \texttt{replacement=False}) from the $300{,}000$-image pool, keeping the per-epoch iteration count ($391$ batches at batch size $128$) identical to standard CIFAR-10 training. All NumPy, PyTorch CPU/CUDA, and \texttt{DataLoader} generator seeds are fixed to \texttt{SEED = 42} with deterministic cuDNN execution enabled.
+    \item \textbf{Normalization:} For the RGB baseline, pixel intensities are scaled to $[0, 1]$ and standardized per channel using statistics computed across the $50{,}000$ JPEG-encoded training images: $\mu = (0.4913, 0.4822, 0.4465)$ and $\sigma = (0.2458, 0.2431, 0.2608)$. No additional online spatial transforms are applied during loading so that both RGB and DCT models observe the exact same underlying JPEG images.
+    \item \textbf{Batch-Level Mixing Regularization:} To match the compressed-domain training regime identically, each mini-batch undergoes a $50\% / 50\%$ stochastic application of \textbf{MixUp} ($\lambda \sim \text{Beta}(0.2, 0.2)$) or macroblock-aligned \textbf{CutMix} (slicing $16 \times 16$ spatial regions corresponding to the $2 \times 2$ chroma block grid of $32 \times 32$ 4:2:0 JPEGs), computing soft cross-entropy targets $\tilde{y} = \lambda y_A + (1 - \lambda) y_B$.
+\end{itemize}
+
+\subsection{Baseline(s)}
+Our primary baseline is a standard spatial-domain \textbf{ResNet-18}~\cite{he2016deep} adapted for $32 \times 32$ inputs following standard CIFAR-10 conventions~\cite{he2016deep}. As illustrated in Figure~\ref{fig:resnet18_arch}, we introduce three targeted architectural modifications to the standard ImageNet-1K ResNet-18 backbone: (i) replacing the initial $7 \times 7$ stride-$2$ stem convolution with a $3 \times 3$ convolution (\texttt{stride=1}, \texttt{padding=1}, \texttt{bias=False}), (ii) replacing the initial $3 \times 3$ max-pooling layer with an identity mapping so feature maps retain a $32 \times 32$ spatial resolution entering Stage~1 (progressing through $32^2 \rightarrow 16^2 \rightarrow 8^2 \rightarrow 4^2$ across Stages~1--4 rather than collapsing prematurely to $1 \times 1$), and (iii) adapting the final linear classification head from $1000$ to $10$ classes.
+
+\begin{figure*}[t]
+    \centering
+    \includegraphics[width=\textwidth]{images/resnet18_arch.jpg}
+    \caption{Architectural comparison between (a) the standard ImageNet-1K ResNet-18 and (b) our modified CIFAR-10 ResNet-18 baseline. Highlighted red blocks indicate the three modifications: replacing the $7\times7$ stride-$2$ stem convolution with a $3\times3$ stride-$1$ convolution, removing the initial max-pooling layer via an identity mapping to preserve spatial resolution ($32\times32 \rightarrow 4\times4$), and adapting the final fully connected head from $1000$ to $10$ classes.}
+    \label{fig:resnet18_arch}
+\end{figure*}
+
+We train the RGB baseline from scratch for $100$ epochs (batch size $128$) using SGD with momentum $0.9$, initial learning rate $0.1$, cosine annealing schedule (\texttt{CosineAnnealingLR}, $T_{\max}=100$), weight decay $5\times 10^{-4}$, and standard cross-entropy loss (\texttt{label\_smoothing=0.0}) paired with the batch-level MixUp/CutMix objective.
+\begin{itemize}
+    \item \textbf{Reproduction Alignment:} Standard ResNet-18 baselines on CIFAR-10 typically achieve $93.0\%$--$95.5\%$ top-1 test accuracy depending on epoch budget and regularization strength~\cite{he2016deep}. Our RGB baseline reaches \textbf{95.25\%} top-1 test accuracy at Epoch~100 (confirmed identically under both FP32 evaluation and FP16 mixed-precision benchmarking), matching or exceeding published CIFAR-10 ResNet-18 benchmarks.
+    \item \textbf{Training vs.\ Test Accuracy Behavior:} Because training accuracy is evaluated on heavily mixed batches ($50\%$ MixUp / $50\%$ macroblock CutMix) against a single argmax prediction, soft training accuracy converges around $81.97\%$--$84.16\%$ while clean test accuracy reaches $95.25\%$, confirming strong generalization without overfitting to the fixed $6\times$ offline JPEG pool.
+    \item \textbf{Inference Benchmark Reference:} On an NVIDIA T4 GPU (batch size $128$, FP16 mixed precision), the RGB baseline requires $4.9243\text{ s}$ for data loading and CPU JPEG decoding, $0.0451\text{ s}$ for host-to-device transfer, and $1.2143\text{ s}$ for pure model inference ($0.1214\text{ ms}$/image; $8{,}234.92\text{ FPS}$), totaling $6.1837\text{ s}$ end-to-end across all $10{,}000$ test images.
+\end{itemize}
+
+
+
+
+\subsection{Metrics \& Protocol}
+\todo{Every metric used, computed how, and the exact comparison protocol (e.g.,
+bpp-matching procedure for rate--distortion comparisons, train/val/test split, number
+of seeds).}
+
+\section{Results}
+\label{sec:results}
+
+\begin{table}[h]
+\centering
+\caption{Main quantitative comparison against the baseline.}
+\label{tab:main}
+\begin{tabular}{@{}lcccc@{}}
+\toprule
+\textbf{Method} & \textbf{Metric 1} & \textbf{Metric 2} & \textbf{Metric 3} & \textbf{Compute/Runtime} \\
+\midrule
+Baseline      & \todo{val} & \todo{val} & \todo{val} & \todo{val} \\
+Ours          & \todo{val} & \todo{val} & \todo{val} & \todo{val} \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{figure}[h]
+\centering
+% \includegraphics[width=0.48\linewidth]{figures/qual1.png}
+% \includegraphics[width=0.48\linewidth]{figures/qual2.png}
+\caption{\todo{Qualitative comparison. Describe exactly what is shown, including any
+failure cases -- do not caption a figure with what you expected it to show.}}
+\label{fig:qual}
+\end{figure}
+
+\subsection{Ablation Studies}
+\label{sec:ablation}
+\todo{At least one ablation isolating the effect of your main design choice. Table or
+plot required, not just prose.}
+
+\section{Discussion \& Limitations}
+\label{sec:discussion}
+\todo{What worked, what didn't, and why (to the best of your understanding). Be
+explicit about limitations -- scope, dataset size, compute budget, anything that would
+change if this were scaled up. A paper that honestly analyzes its limitations is
+graded higher than one that overclaims.}
+
+\section{Conclusion}
+\label{sec:conclusion}
+\todo{2--4 sentences: what you built, what you found, what you would do next with more
+time/compute.}
+
+\section*{Individual Contributions}
+\label{sec:contributions}
+\todo{One sentence per student stating their primary contributions, consistent with
+the peer-evaluation form submitted separately.}
+
+\bibliographystyle{unsrtnat}
+\bibliography{references}
+
+\appendix
+\section{Additional Results}
+\label{sec:appendix}
+\todo{Optional: extra qualitative examples, full hyperparameter tables, or results
+that did not fit in the main body.}
+
+\end{document}
