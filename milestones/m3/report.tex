@@ -87,12 +87,32 @@ Our primary baseline is a standard spatial-domain \textbf{ResNet-18}~\cite{he201
     \label{fig:resnet18_arch}
 \end{figure*}
 
-We train the RGB baseline from scratch for $100$ epochs (batch size $128$) using SGD with momentum $0.9$, initial learning rate $0.1$, cosine annealing schedule (\texttt{CosineAnnealingLR}, $T_{\max}=100$), weight decay $5\times 10^{-4}$, and standard cross-entropy loss (\texttt{label\_smoothing=0.0}) paired with the batch-level MixUp/CutMix objective.
+We train the RGB baseline from scratch for $100$ epochs (batch size $128$) using SGD with momentum $0.9$, initial learning rate $0.1$, cosine annealing schedule (\texttt{CosineAnnealingLR}, $T_{\max}=100$), weight decay $5\times 10^{-4}$, and standard cross-entropy loss (\texttt{label\_smoothing=0.0}) paired with the batch-level MixUp/CutMix objective. Figure~\ref{fig:baseline_training} illustrates the training/test accuracy progression and cosine-annealed learning rate schedule across all $100$ epochs.
 \begin{itemize}
-    \item \textbf{Reproduction Alignment:} Standard ResNet-18 baselines on CIFAR-10 typically achieve $93.0\%$--$95.5\%$ top-1 test accuracy depending on epoch budget and regularization strength~\cite{he2016deep}. Our RGB baseline reaches \textbf{95.25\%} top-1 test accuracy at Epoch~100 (confirmed identically under both FP32 evaluation and FP16 mixed-precision benchmarking), matching or exceeding published CIFAR-10 ResNet-18 benchmarks.
-    \item \textbf{Training vs.\ Test Accuracy Behavior:} Because training accuracy is evaluated on heavily mixed batches ($50\%$ MixUp / $50\%$ macroblock CutMix) against a single argmax prediction, soft training accuracy converges around $81.97\%$--$84.16\%$ while clean test accuracy reaches $95.25\%$, confirming strong generalization without overfitting to the fixed $6\times$ offline JPEG pool.
+    \item \textbf{Reproduction Alignment:} Standard ResNet-18 baselines on CIFAR-10 typically achieve $93.0\%$--$95.5\%$ top-1 test accuracy depending on epoch budget and regularization strength~\cite{he2016deep}. As shown in Figure~\ref{fig:baseline_training}(a), our RGB baseline reaches \textbf{95.25\%} top-1 test accuracy at Epoch~100 (confirmed identically under both FP32 evaluation and FP16 mixed-precision benchmarking), matching or exceeding published CIFAR-10 ResNet-18 benchmarks.
+    \item \textbf{Training vs.\ Test Accuracy Behavior:} Because training accuracy is evaluated on heavily mixed batches ($50\%$ MixUp / $50\%$ macroblock CutMix) against a single argmax prediction, soft training accuracy converges around $81.97\%$--$84.16\%$ while clean test accuracy reaches $95.25\%$ (Figure~\ref{fig:baseline_training}(a)), confirming strong generalization without overfitting to the fixed $6\times$ offline JPEG pool.
     \item \textbf{Inference Benchmark Reference:} On an NVIDIA T4 GPU (batch size $128$, FP16 mixed precision), the RGB baseline requires $4.9243\text{ s}$ for data loading and CPU JPEG decoding, $0.0451\text{ s}$ for host-to-device transfer, and $1.2143\text{ s}$ for pure model inference ($0.1214\text{ ms}$/image; $8{,}234.92\text{ FPS}$), totaling $6.1837\text{ s}$ end-to-end across all $10{,}000$ test images.
 \end{itemize}
+
+\begin{figure*}[t]
+    \centering
+    \begin{subfigure}[b]{0.48\textwidth}
+        \centering
+        \includegraphics[width=\textwidth]{images/accuracy_curve.png}
+        \caption{Train vs.\ test accuracy progression}
+        \label{fig:baseline_acc}
+    \end{subfigure}
+    \hfill
+    \begin{subfigure}[b]{0.48\textwidth}
+        \centering
+        \includegraphics[width=\textwidth]{images/learning_rate_curve.png}
+        \caption{Cosine annealing learning rate schedule}
+        \label{fig:baseline_lr}
+    \end{subfigure}
+    \caption{Training dynamics of the modified CIFAR-10 ResNet-18 RGB baseline over $100$ epochs: (a) training accuracy under $50\%/50\%$ MixUp/CutMix regularization versus clean test accuracy reaching $95.25\%$, and (b) cosine-annealed learning rate decaying from $0.1$ to $0.0$ ($T_{\max}=100$).}
+    \label{fig:baseline_training}
+\end{figure*}
+
 
 
 
