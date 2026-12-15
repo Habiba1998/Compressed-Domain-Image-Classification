@@ -42,3 +42,29 @@ def make_masked_loader(dct_loader, band_type, batch_size=64, device="cpu"):
             masked_inputs = inputs.to(device) * tiled_mask
             yield masked_inputs, targets.to(device)
 
+
+@torch.no_grad()
+def calculate_accuracy(model, data_loader, device="cpu"):
+    device = torch.device(device)
+    model = model.to(device)
+    model.eval()
+
+    correct = 0
+    total = 0
+
+    for inputs, targets in data_loader:
+        inputs = inputs.to(device)
+        targets = targets.to(device)
+
+        outputs = model(inputs)
+        if isinstance(outputs, tuple):
+            outputs = outputs[0]
+
+        _, predicted = torch.max(outputs, dim=1)
+        total += targets.size(0)
+        correct += (predicted == targets).sum().item()
+
+    if total == 0:
+        return 0.0
+
+    return (correct / total) * 100.0
