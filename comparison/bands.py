@@ -74,3 +74,24 @@ def calculate_accuracy(model, data_loader, device="cuda"):
         correct += (predicted == targets).sum().item()
 
     return (correct / total) * 100.0 if total > 0 else 0.0
+
+
+def run_ablation(data, ckpt_path=CKPT_PATH, batch_size=256, device=DEVICE):
+    device_obj = torch.device(device)
+    g, prep = setup_gpu_data(data, device, noise_std=0.0, block_drop=0.0)
+
+    eval_model = build_model(len(data["classes"]), img_size=IMG_SIZE, wf=WF, device=device, verbose=False)
+    ckpt = torch.load(ckpt_path, map_location=device_obj)
+    eval_model.load_state_dict(ckpt["model"])
+    eval_model.eval()
+
+    print("\n=== Student C: DCT Frequency Band Ablation (CIFAR-10) ===")
+    ablation_results = {}
+    for band in ["all", "low", "mid", "high"]:
+        loader = make_masked_dct_loader(g, prep, band_type=band, batch_size=batch_size, device=device)
+        acc = calculate_accuracy(eval_model, loader, device=device)
+        non_zero = int((create_8x8_band_mask(band) != 0).sum().item())
+        ablation_results[band] = round(acc, 2)
+        print(f"Band [{band:4s}] ({non_zero:2d}/64 coeffs) -> Top-1 Accuracy: {acc:6.2f}%")
+
+    return ablation_results
