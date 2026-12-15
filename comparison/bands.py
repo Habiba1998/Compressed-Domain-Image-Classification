@@ -1,6 +1,8 @@
+import time
+import numpy as np
 import torch
 import torch.nn as nn
-from torch.utils.data import TensorDataset, DataLoader
+
 
 def create_8x8_band_mask(band_type="low", device="cpu"):
     zigzag_indices = [
@@ -32,39 +34,43 @@ def create_8x8_band_mask(band_type="low", device="cpu"):
 
 
 
-def make_masked_loader(dct_loader, band_type, batch_size=64, device="cpu"):
+def make_masked_dct_loader(g, prep, band_type="all", batch_size=256, device="cuda"):
     mask_8x8 = create_8x8_band_mask(band_type=band_type, device=device)
+    mask_64 = mask_8x8.reshape(1, 64, 1, 1)
+
+    n = g["yte"].shape[0]
     with torch.no_grad():
-        for inputs, targets in dct_loader:
-            _, _, h, w = inputs.shape
-            assert h % 8 == 0 and w % 8 == 0, "Height and width must be multiples of 8"
-            tiled_mask = mask_8x8.repeat(1, 1, h // 8, w // 8).unsqueeze(0)
-            masked_inputs = inputs.to(device) * tiled_mask
-            yield masked_inputs, targets.to(device)
+        for i in range(0, n, batch_size):
+        
+            y_raw = g["Yte"][i:i + batch_size].float() * mask_64
+            cb_raw = g["Cbte"][i:i + batch_size].float() * mask_64
+            cr_raw = g["Crte"][i:i + batch_size].float() * mask_64
+            targets = g["yte"][i:i + batch_size]
+
+         
+            y_in, cb_in, cr_in = prep(y_raw, cb_raw, cr_raw, train=False)
+            yield (y_in, cb_in, cr_in), targets
 
 
 @torch.no_grad()
-def calculate_accuracy(model, data_loader, device="cpu"):
+def calculate_accuracy(model, data_loader, device="cuda"):
     device = torch.device(device)
     model = model.to(device)
     model.eval()
+    use_amp = (device.type == "cuda")
 
     correct = 0
     total = 0
 
-    for inputs, targets in data_loader:
-        inputs = inputs.to(device)
+    for (y, cb, cr), targets in data_loader:
+        y, cb, cr = y.to(device), cb.to(device), cr.to(device)
         targets = targets.to(device)
 
-        outputs = model(inputs)
-        if isinstance(outputs, tuple):
-            outputs = outputs[0]
+        with torch.autocast(device_type=device.type, dtype=torch.float16, enabled=use_amp):
+            outputs = model(y, cb, cr)
 
         _, predicted = torch.max(outputs, dim=1)
         total += targets.size(0)
         correct += (predicted == targets).sum().item()
 
-    if total == 0:
-        return 0.0
-
-    return (correct / total) * 100.0
+    return (correct / total) * 100.0 if total > 0 else 0.0
