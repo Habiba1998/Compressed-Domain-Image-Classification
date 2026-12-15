@@ -1,4 +1,5 @@
 import torch
+import torch.nn as nn
 from torch.utils.data import TensorDataset, DataLoader
 
 def create_8x8_band_mask(band_type="low", device="cpu"):
@@ -33,18 +34,11 @@ def create_8x8_band_mask(band_type="low", device="cpu"):
 
 def make_masked_loader(dct_loader, band_type, batch_size=64, device="cpu"):
     mask_8x8 = create_8x8_band_mask(band_type=band_type, device=device)
-    masked_inputs_list = []
-    targets_list = []
-
     with torch.no_grad():
         for inputs, targets in dct_loader:
             _, _, h, w = inputs.shape
+            assert h % 8 == 0 and w % 8 == 0, "Height and width must be multiples of 8"
             tiled_mask = mask_8x8.repeat(1, 1, h // 8, w // 8).unsqueeze(0)
-            masked_x = inputs.to(device) * tiled_mask
-            masked_inputs_list.append(masked_x.cpu())
-            targets_list.append(targets.cpu())
+            masked_inputs = inputs.to(device) * tiled_mask
+            yield masked_inputs, targets.to(device)
 
-    all_inputs = torch.cat(masked_inputs_list, dim=0)
-    all_targets = torch.cat(targets_list, dim=0)
-    dataset = TensorDataset(all_inputs, all_targets)
-    return DataLoader(dataset, batch_size=batch_size, shuffle=False)
