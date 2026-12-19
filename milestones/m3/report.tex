@@ -118,9 +118,26 @@ We train the RGB baseline from scratch for $100$ epochs (batch size $128$) using
 
 
 \subsection{Metrics \& Protocol}
-\todo{Every metric used, computed how, and the exact comparison protocol (e.g.,
-bpp-matching procedure for rate--distortion comparisons, train/val/test split, number
-of seeds).}
+\label{sec:protocol}
+
+\paragraph{Split and checkpoint selection.}
+We use the official CIFAR-10 split ($50{,}000$ training and $10{,}000$ test images) and no separate validation set. To avoid selecting a checkpoint on the test set, every headline accuracy in this report is that of the \emph{final} ($100^{\text{th}}$) epoch; the best-epoch accuracy is mentioned only where stated. Each model is trained once (RGB baseline: seed $42$; DCT classifier: seed $0$), so all numbers are single-run results without confidence intervals.
+
+\paragraph{Accuracy and model size.}
+Top-1 accuracy (\%) on the $10{,}000$ clean test images (no test-time augmentation and no batch mixing). Model size is the number of parameters; both models must stay below the $12$\,M budget of the project.
+
+\paragraph{Inference time.}
+All timings use the full test set, batch size $128$, FP16 mixed precision, the model in evaluation mode on an NVIDIA T4 GPU (Google Colab)\todo{confirm that the DCT measurements were taken on the same T4 GPU as the RGB baseline}. We report two quantities:
+\begin{itemize}[leftmargin=*,itemsep=1pt]
+    \item \textbf{Pure inference}: the forward pass only, with the inputs already prepared on the GPU. After GPU warm-up we time repeated passes over the test set and report the median ($5$ passes for the RGB baseline, $3$ for the DCT classifier) as total seconds, milliseconds per image and images per second.
+    \item \textbf{End-to-end}: everything from the JPEG files on local disk to the predicted labels, measured in stages. \emph{RGB (decode, then classify):} (i)~file reading, CPU JPEG decoding to RGB and normalisation (PyTorch \texttt{DataLoader}, single process), (ii)~host-to-device copy, (iii)~pure inference. \emph{DCT domain:} (i)~file reading, entropy decoding and dequantisation to DCT coefficients (\texttt{jpegio}, single process), (ii)~host-to-device copy, $8{\times}8 \rightarrow 4{\times}4$ block splitting and normalisation on the GPU, (iii)~pure inference. Stages~(i) and~(ii) are measured in a single pass over the same $10{,}000$ JPEG test files.
+\end{itemize}
+
+\paragraph{Preprocessing and training cost.}
+The one-time cost of extracting the DCT coefficients of all $310{,}000$ JPEG images (unzip, entropy decoding, saving) was timed in wall-clock seconds. The DCT training time is the sum of the per-epoch wall-clock times, each including the evaluation on the test set. The training time of the RGB baseline was not recorded; moreover its data loader decodes the JPEG files in every epoch, whereas the DCT classifier trains on coefficients held on the GPU, so the two training times would not be comparable and are not compared.
+
+\paragraph{Band-ablation protocol.}
+For every frequency-band configuration we keep a subset of the $64$ JPEG DCT coefficients of each $8{\times}8$ block, using the same subset for Y, Cb and Cr, and set all other coefficients to zero in both the training and the test data (the mask is applied to the original coefficients, before the block splitting of Sec.~\ref{sec:method}). A new classifier with the same architecture and hyperparameters as the main model is trained from scratch for $15$ epochs (seed $0$), and we report the mean test accuracy of the last three epochs. These numbers are comparable among the ablation rows, but not with the $100$-epoch results of Table~\ref{tab:main}. Coefficients are ordered in the JPEG zig-zag order; \emph{low-pass-$k$} keeps the first $k$ of them, and a \emph{band} keeps the coefficients whose vertical and horizontal frequency indices $(u,v)$ satisfy a condition on $u+v$.
 
 \section{Results}
 \label{sec:results}
@@ -133,8 +150,9 @@ of seeds).}
 \toprule
 \textbf{Method} & \textbf{Metric 1} & \textbf{Metric 2} & \textbf{Metric 3} & \textbf{Compute/Runtime} \\
 \midrule
-Baseline      & \todo{val} & \todo{val} & \todo{val} & \todo{val} \\
-Ours          & \todo{val} & \todo{val} & \todo{val} & \todo{val} \\
+Baseline       & 95.25 & 11.17 & 1.214 & 0.121 & 6.184 \\
+Ours            & 92.05 & 11.78 & 1.301 & 0.130 & $\approx 9.83^{\dagger}$ \\
+\bottomrule
 \bottomrule
 \end{tabular}
 \end{table}
@@ -150,8 +168,44 @@ failure cases -- do not caption a figure with what you expected it to show.}}
 
 \subsection{Ablation Studies}
 \label{sec:ablation}
-\todo{At least one ablation isolating the effect of your main design choice. Table or
-plot required, not just prose.}
+
+The main design choice of this work is to classify directly from the JPEG DCT coefficients, so we ablate \emph{which frequency bands} of the $64$ coefficients per block the classifier needs. Following the protocol of Sec.~\ref{sec:protocol} (retraining from scratch for $15$ epochs for each configuration), Table~\ref{tab:ablation} and Figure~\ref{fig:ablation} report the test accuracy when only a subset of the coefficients is kept.
+
+\begin{table}[h]
+\centering
+\small
+\caption{Frequency-band ablation (retrained for $15$ epochs per row; mean test accuracy of the last $3$ epochs; single run). The same coefficient subset is kept for Y, Cb and Cr. $\Delta$ is the difference to the row using all $64$ coefficients. The first six coefficients in zig-zag order are exactly the band $u+v\le 2$, so these two settings are the same experiment.}
+\label{tab:ablation}
+\begin{tabular}{@{}lccc@{}}
+\toprule
+\textbf{Kept coefficients} & \textbf{Count (of 64)} & \textbf{Test acc.\ (\%)} & $\boldsymbol{\Delta}$ \textbf{(pts)} \\
+\midrule
+All coefficients (reference)               & 64 & 83.88 & --- \\
+All except DC                              & 63 & 83.63 & $-0.25$ \\
+Low-pass, first 28 (zig-zag)               & 28 & 81.36 & $-2.52$ \\
+Low-pass, first 15 (zig-zag)               & 15 & 78.37 & $-5.51$ \\
+Low band only, $u+v\le 2$ (= first 6)      &  6 & 71.03 & $-12.85$ \\
+Mid band only, $3\le u+v\le 6$             & 22 & 74.05 & $-9.83$ \\
+High band only, $u+v\ge 7$                 & 36 & 68.63 & $-15.25$ \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{figure}[h]
+\centering
+\IfFileExists{images/band_ablation_retrain.png}{\includegraphics[width=0.8\linewidth]{images/band_ablation_retrain.png}}{\todo{add images/band\_ablation\_retrain.png (saved by the ablation notebook in its figures folder)}}
+\caption{Test accuracy of the retrained classifiers for each frequency-band configuration (the dashed line is the all-coefficient reference).}
+\label{fig:ablation}
+\end{figure}
+
+\paragraph{Findings.}
+\begin{itemize}[leftmargin=*,itemsep=1pt]
+    \item \textbf{Most of the information is in the low frequencies.} Keeping only $28$ of the $64$ coefficients ($44\%$) costs $2.5$ points, $15$ coefficients cost $5.5$ points, and the first $6$ alone still reach $71.0\%$.
+    \item \textbf{Low frequencies are the most informative per coefficient.} The $6$ lowest coefficients ($71.0\%$) outperform the $36$ highest ($68.6\%$), and the $22$ mid-frequency coefficients reach $74.1\%$.
+    \item \textbf{No single band is sufficient.} Every single-band setting stays $10$--$15$ points below the reference, so the bands carry complementary information.
+    \item \textbf{The DC coefficient is not needed.} Removing it changes the accuracy by only $0.25$ points, which is within the epoch-to-epoch fluctuation of a single short run.
+\end{itemize}
+These conclusions rest on single $15$-epoch runs whose accuracy was still increasing at the end of training, so the gaps between configurations could change with longer training; only the large differences (for example $6$ versus $28$ versus $64$ coefficients) should be considered reliable.
 
 \section{Discussion \& Limitations}
 \label{sec:discussion}
@@ -176,7 +230,81 @@ the peer-evaluation form submitted separately.}
 \appendix
 \section{Additional Results}
 \label{sec:appendix}
-\todo{Optional: extra qualitative examples, full hyperparameter tables, or results
-that did not fit in the main body.}
+\subsection{Hyperparameters of the two models}
+Table~\ref{tab:hparams} lists the training settings of the RGB baseline and of the DCT classifier. Both train for $100$ epochs on random subsets of $50{,}000$ images of the same $300{,}000$-image JPEG pool.
+
+\begin{table}[h]
+\centering
+\small
+\caption{Training settings of the two models. The recipes are not identical.}
+\label{tab:hparams}
+\begin{tabular}{@{}p{0.27\linewidth}p{0.33\linewidth}p{0.33\linewidth}@{}}
+\toprule
+ & \textbf{RGB ResNet-18} & \textbf{DCT classifier} \\
+\midrule
+Input & RGB pixels, $3{\times}32{\times}32$ & Y $64{\times}4{\times}4$, Cb/Cr $64{\times}2{\times}2$ coefficients (split to $16$ channels) \\
+Parameters & $11.17$\,M & $11.78$\,M (width factor $0.736$) \\
+Batch size / epochs & $128$ / $100$ & $128$ / $100$ \\
+Optimizer & SGD, momentum $0.9$ & SGD, Nesterov momentum $0.9$ \\
+Learning rate & $0.1$, cosine annealing ($T_{\max}=100$) & peak $0.1$, one-cycle schedule \\
+Weight decay & $5\times10^{-4}$ & $5\times10^{-4}$ \\
+Label smoothing & $0$ & $0.1$ \\
+Training precision & FP32 & FP16 mixed precision \\
+Dropout before classifier & none & $0.5$ \\
+Online augmentation & none & horizontal flip, contrast, brightness and saturation jitter, applied on the coefficients \\
+Batch mixing & MixUp / CutMix ($50\%/50\%$), CutMix region fixed to $16{\times}16$ pixels & MixUp / CutMix ($50\%/50\%$), CutMix regions of $8$, $16$ or $24$ pixels per side \\
+Data in the training loop & JPEG files decoded every epoch & coefficients held on the GPU \\
+Seed & $42$ & $0$ \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{Preprocessing time of the DCT pipeline}
+Table~\ref{tab:preproc} gives the wall-clock time of the extraction of the DCT coefficients from the zipped JPEG dataset ($310{,}000$ images). The per-image extraction time of the test split is higher than that of the training splits; we did not control for file-system caching, so this difference should not be interpreted.
+
+\begin{table}[h]
+\centering
+\small
+\caption{Wall-clock time of the one-time DCT preprocessing (Google Colab).}
+\label{tab:preproc}
+\begin{tabular}{@{}lr@{}}
+\toprule
+\textbf{Stage} & \textbf{Time (s)} \\
+\midrule
+Unzip the JPEG archive                              & 71.64 \\
+Scan the files                                      & 2.49 \\
+Extract DCT coefficients (all $310{,}000$ images)   & 139.35 \\
+\quad train ($50{,}000$): $16.90$ s ($0.338$ ms/img) & \\
+\quad train\_aug ($250{,}000$): $113.92$ s ($0.456$ ms/img) & \\
+\quad test ($10{,}000$): $8.53$ s ($0.853$ ms/img) & \\
+Save the \texttt{dct.npz} files                     & 8.42 \\
+Create the output archive and copy it to Drive      & 221.78 \\
+\midrule
+\textbf{Total}                                      & \textbf{444.06} ($7.40$ min) \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{Most frequent confusions}
+\begin{table}[h]
+\centering
+\small
+\caption{Most frequent confusions of the DCT classifier on the test set (best-epoch checkpoint, $92.15\%$ accuracy).}
+\label{tab:confusions}
+\begin{tabular}{@{}llc@{}}
+\toprule
+\textbf{True class} & \textbf{Predicted class} & \textbf{Test images} \\
+\midrule
+cat & dog & 100 \\
+dog & cat & 69 \\
+truck & automobile & 29 \\
+cat & frog & 26 \\
+cat & bird & 26 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{Experiments not reported}
+We also prepared a test-time variant of the band ablation (masking the coefficients of the already trained model without retraining). It is not reported because no checkpoint compatible with the final architecture was available when the experiment was run.
 
 \end{document}
