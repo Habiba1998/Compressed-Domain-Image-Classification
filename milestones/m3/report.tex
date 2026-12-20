@@ -45,22 +45,87 @@ you found).}
 
 \section{Related Work}
 \label{sec:related}
-\todo{Position your work relative to the references identified at M1 (and any added
-since). Group by theme, not by chronology. At least 2 references should be from
-2023--2026.}
+\paragraph{CNNs on JPEG DCT coefficients.}
+JPEG stores an image as quantized, block-wise DCT coefficients~\citep{wallace1992jpeg,ahmed1974dct}, and the usual pipeline decodes them all the way to RGB pixels before the network sees them. \citet{gueguen2018faster} proposed instead to train a CNN directly on the coefficients obtained by partial decoding. For $224\times224$ ImageNet images the luma coefficients form a $28\times28\times64$ tensor and each chroma plane a $14\times14\times64$ tensor, so they modify ResNet-50 to merge these differently sized inputs, comparing architectures that merge the luma and chroma paths early or late. They report networks that are both faster and more accurate than ResNet-50, as well as networks with about the same accuracy that are $1.77\times$ faster. The late-concatenation family of that work is the starting point of our model. \citet{xu2020learning} follow a different route: they group the coefficients of the same frequency into one channel, feed this ``DCT cube'' to ResNet-50 and MobileNetV2 with little change to the networks, and show that this gives higher accuracy than spatial downsampling at the same input size, and that most frequency channels can be removed with little loss. \citet{ehrlich2019deep} go further and re-express convolution, batch normalization and ReLU as operations on JPEG transform-domain data, obtaining a network that is mathematically equivalent to its spatial-domain counterpart (up to the ReLU approximation) and that exploits the sparsity of JPEG for speed.
+
+\paragraph{Recent work (2023--2026).}
+\citet{park2023rgb} train vision transformers directly on JPEG DCT blocks, so that the $8\times8$ block structure of JPEG plays the role of the patch embedding, and propose augmentations that act directly on the coefficients; they report faster training and inference than RGB transformers. \citet{dossantos2023cnns} study the computational cost of CNNs for DCT input, including the cost of decoding, and point out that the architectural changes needed to accommodate DCT inputs can considerably increase the parameter count and the computation; they propose handcrafted and data-driven ways to reduce both. \citet{qi2023endtoend} optimize the JPEG quantization tables jointly with the classifier, evaluating also on $32\times32$ CIFAR-100 images, and observe that ResNets designed for decoded images lose accuracy when applied directly to DCT input. Their goal is the rate--accuracy trade-off of the codec, whereas ours is classification accuracy for a fixed, high-quality JPEG input.
+
+\paragraph{Regularization and augmentation.}
+MixUp~\citep{zhang2018mixup} and CutMix~\citep{yun2019cutmix} are batch-level regularizers that train on convex combinations of two images (MixUp) or on images with a pasted rectangle (CutMix), with correspondingly mixed labels. Because the DCT is linear, MixUp applied to coefficients is identical to MixUp applied to the underlying pixels, and a CutMix rectangle aligned with the block grid is exact as well. A horizontal flip can also be done exactly on the coefficients, by reversing the block order and changing the sign of the odd horizontal frequencies. This is the spirit of the coefficient-domain augmentations of \citet{park2023rgb}.
+
+\paragraph{Position of this work.}
+Most of the work above is evaluated on ImageNet-scale inputs~\citep{gueguen2018faster,xu2020learning,park2023rgb}, where the $8\times8$ block grid is still large ($28\times28$ for luma). For a $32\times32$ CIFAR-10 image the same grid is only $4\times4$ for luma and $2\times2$ for chroma, which leaves almost no spatial structure for the strided stages of a ResNet-50-style network. We keep the late-concatenation design of \citet{gueguen2018faster}, but (i) regroup every $8\times8$ DCT block into four $4\times4$ DCT blocks with an exact linear map, to obtain a finer grid without leaving the DCT domain, (ii) remove the early downsampling, (iii) scale the width to meet a budget of $12$ million parameters, and (iv) compare against an RGB ResNet-18 trained on the same JPEG files and the same offline-augmented pool.
 
 \section{Method}
 \label{sec:method}
-\todo{Describe your final approach precisely enough that another team could
-reimplement it: architecture, loss function(s), training procedure, hyperparameters.
-Use an algorithm block or architecture figure if it helps.}
+Our classifier receives the dequantized DCT coefficients stored in the JPEG file of each image and never reconstructs pixels. The pipeline has three parts (Figure~\ref{fig:arch}): an input representation, in which the $8\times8$ DCT blocks are regrouped into $4\times4$ DCT blocks and normalized (Section~\ref{sec:input}); a late-concatenation CNN (Section~\ref{sec:arch}); and a training procedure with DCT-domain augmentation and MixUp/CutMix (Section~\ref{sec:training}).
 
 \begin{figure}[h]
 \centering
-% \includegraphics[width=0.85\linewidth]{figures/architecture.png}
-\caption{\todo{Architecture / pipeline diagram.}}
+\includegraphics[width=0.85\linewidth]{images/lateconcat_arch.png}
+\caption{Architecture of the compressed-domain classifier ($11{,}778{,}061$ parameters). The coefficients read from the JPEG file are regrouped by a fixed linear map into $4\times4$ DCT blocks. The luma path keeps the $8\times8$ grid; the two chroma planes are processed by a single $3\times3$ convolution and upsampled to the same grid before concatenation. The widths shown correspond to the width factor $0.736$.}
 \label{fig:arch}
 \end{figure}
+
+\subsection{Input representation}
+\label{sec:input}
+
+\paragraph{DCT coefficients.}
+JPEG converts the image to YCbCr, subsamples the chroma planes by $2$ in both directions (4:2:0), splits each plane into $8\times8$ blocks and applies the two-dimensional DCT to each block. We read the quantized integer coefficients from the JPEG files, multiply them by the quantization tables (dequantization) and stop there: the inverse DCT is never computed. For a $32\times32$ image this gives a luma tensor $Y\in\mathbb{R}^{64\times4\times4}$ and chroma tensors $C_b,C_r\in\mathbb{R}^{64\times2\times2}$. The $64$ coefficients of a block are the channels (channel index $=8v+u$ for vertical frequency $v$ and horizontal frequency $u$), and the block grid is the spatial grid. All images are JPEG files of quality $100$ (Section~\ref{sec:setup}).
+
+\paragraph{Exact block splitting.}
+A grid of $4\times4$ luma blocks is too coarse for a deep CNN, so we regroup the coefficients of every $8\times8$ block into those of four $4\times4$ blocks, without going through pixels. Let $D_N$ be the orthonormal $N$-point DCT-II matrix. The JPEG DCT of an $8\times8$ pixel block $x$ is $X = D_8\,x\,D_8^{\top}$, hence $x = D_8^{\top} X D_8$. Let $P_a\in\mathbb{R}^{4\times 8}$ ($a\in\{0,1\}$) contain rows $4a,\dots,4a+3$ of $D_8^{\top}$. The pixel sub-block in position $(a,b)$ is $x_{ab}=P_a X P_b^{\top}$, and its $4\times4$ DCT is
+\begin{equation}
+X'_{ab} \;=\; D_4\, x_{ab}\, D_4^{\top} \;=\; T_a\, X\, T_b^{\top},
+\qquad T_a = D_4 P_a \in \mathbb{R}^{4\times 8}.
+\label{eq:split}
+\end{equation}
+Equation~\eqref{eq:split} is a fixed linear map with no learnable parameters. It turns $Y$ into a tensor of size $16\times8\times8$ and $C_b,C_r$ into tensors of size $16\times4\times4$ (the number of coefficients is unchanged: $64$ per $8\times8$ block equals $4\times16$). It is computed on the GPU for each batch, and a unit test checks it against a direct $4\times4$ DCT of random pixel blocks.
+
+\paragraph{Normalization.}
+Each of the $16$ frequency channels of $Y$, $C_b$ and $C_r$ is standardized with the mean and standard deviation of that channel (over all samples and block positions), computed on the $50{,}000$ original training images after block splitting, and the same statistics are used for the training pool and the test set.
+
+\subsection{Network architecture}
+\label{sec:arch}
+
+The network follows the late-concatenation design of \citet{gueguen2018faster} and is built from ResNet bottleneck blocks~\citep{he2016deep}. Let $W(n)=\mathrm{round}(0.736\,n)$ be the width rule; we use the width factor $0.736$ so that the model stays below $12$ million parameters, which gives $W(128)=94$, $W(256)=188$ and $W(512)=377$.
+\begin{itemize}[leftmargin=*,itemsep=2pt]
+    \item \textbf{Luma path.} BatchNorm on the $16$ input channels, then one projection bottleneck block (ConvBlock) and three identity bottleneck blocks with bottleneck width $94$, all with stride $1$. The output has $4\cdot94=376$ channels on the $8\times8$ grid.
+    \item \textbf{Chroma paths.} For each of $C_b$ and $C_r$: BatchNorm, a $3\times3$ convolution from $16$ to $188$ channels, BatchNorm and ReLU, followed by nearest-neighbour upsampling by $2$ to the $8\times8$ grid. The two paths do not share weights.
+    \item \textbf{Merge.} The three outputs are concatenated along the channel axis ($376+188+188=752$ channels), followed by five identity bottleneck blocks ($752\to188\to188\to752$).
+    \item \textbf{Last stage.} Three bottleneck blocks with width $377$; the first has stride $2$ and a $1\times1$ projection shortcut, so the output has $4\cdot377=1508$ channels on a $4\times4$ grid.
+    \item \textbf{Head.} Global average pooling, dropout (rate in Table~\ref{tab:hparams}) and a linear layer from $1508$ to $10$ classes.
+\end{itemize}
+The model has $11{,}778{,}061$ parameters, of which about $8.1$ million are in the last stage. The strides differ from those of the original ImageNet design: the luma path uses stride $1$ instead of $2$, so the whole network works on an $8\times8$ grid until the last stage, and the chroma planes are upsampled to this grid by a parameter-free operation.
+
+\subsection{Training procedure}
+\label{sec:training}
+
+\paragraph{Data.}
+The training pool contains the $300{,}000$ JPEG images described in Section~\ref{sec:setup} ($50{,}000$ originals and $250{,}000$ offline-augmented images), and in every epoch we draw $50{,}000$ of them at random without replacement. The test set contains the $10{,}000$ original test images; no augmentation is applied to it.
+
+\paragraph{Online augmentation on the coefficients.}
+Each training image receives the following transformations, applied to the (still unnormalized) coefficients after block splitting, with independent random draws per image:
+\begin{itemize}[leftmargin=*,itemsep=2pt]
+    \item \emph{Horizontal flip} with probability $0.5$, identical for $Y$, $C_b$ and $C_r$. Reversing the order of the blocks along the horizontal axis and multiplying the coefficient of horizontal frequency $u$ by $(-1)^u$ gives exactly the DCT of the flipped image; a unit test verifies this.
+    \item \emph{Contrast}: all luma coefficients are multiplied by $c\sim\mathcal{U}(0.8,1.2)$, which scales the pixel values around mid-gray.
+    \item \emph{Brightness}: a value $\delta\sim\mathcal{U}(-100,100)$ is added to the DC coefficient of every luma block. For a $4\times4$ block the DC coefficient is $4$ times the mean, so this shifts all pixels by up to $\pm25$ gray levels.
+    \item \emph{Saturation}: the $C_b$ and $C_r$ coefficients are each multiplied by an independent factor from $\mathcal{U}(0.8,1.2)$.
+\end{itemize}
+We also implemented additive noise and random block dropping, but both are switched off in all reported experiments.
+
+\paragraph{MixUp and CutMix.}
+Every mini-batch is mixed with a random permutation of itself using, with probability $0.5$ each, MixUp or CutMix. For MixUp, $\lambda\sim\mathrm{Beta}(0.2,0.2)$ and $\tilde{x}=\lambda x_A+(1-\lambda)x_B$, applied to $Y$, $C_b$ and $C_r$. For CutMix, a rectangle of $h\times w$ cells of the $4\times4$ chroma grid, with $h,w\in\{1,2,3\}$ drawn uniformly and a uniformly random position, is copied from $x_B$ into $x_A$; the same region is copied in the $8\times8$ luma grid (a cell of the chroma grid corresponds to $2\times2$ luma blocks, i.e., an $8\times8$ pixel area), and $\lambda=1-hw/16$. In both cases the loss is
+\begin{equation}
+\mathcal{L} \;=\; \lambda\,\ell\big(f(\tilde{x}),y_A\big) + (1-\lambda)\,\ell\big(f(\tilde{x}),y_B\big),
+\label{eq:loss}
+\end{equation}
+where $\ell$ is the cross-entropy with label smoothing $0.1$~\citep{szegedy2016rethinking}.
+
+\paragraph{Optimization.}
+We train from scratch for $100$ epochs with SGD with Nesterov momentum, batch size $128$ ($391$ iterations per epoch), weight decay $5\times10^{-4}$, and the one-cycle learning-rate policy~\citep{smith2017superconvergence} stepped after every iteration (PyTorch \texttt{OneCycleLR} with default settings): the learning rate rises from $0.004$ to a peak of $0.1$ during the first $30\%$ of the iterations and then follows a cosine decay to $4\times10^{-7}$, while the momentum is cycled between $0.95$ and $0.85$ in the opposite direction. We use FP16 automatic mixed precision~\citep{micikevicius2018mixed} with dynamic loss scaling. The model is evaluated on the test set after every epoch, but, as described in Section~\ref{sec:protocol}, we report the accuracy of the final epoch. Table~\ref{tab:hparams} in Appendix~\ref{sec:appendix} lists the hyperparameters of both models.
+
 
 \section{Experimental Setup}
 \label{sec:setup}
@@ -209,15 +274,35 @@ These conclusions rest on single $15$-epoch runs whose accuracy was still increa
 
 \section{Discussion \& Limitations}
 \label{sec:discussion}
-\todo{What worked, what didn't, and why (to the best of your understanding). Be
-explicit about limitations -- scope, dataset size, compute budget, anything that would
-change if this were scaled up. A paper that honestly analyzes its limitations is
-graded higher than one that overclaims.}
+\paragraph{What worked.}
+Our compressed-domain classifier reaches $92.05\%$ top-1 test accuracy after $100$ epochs while operating only on DCT coefficients, with $11.78$ million parameters (the RGB ResNet-18 baseline has $11.17$ million). This is $3.2$ percentage points below the baseline's $95.25\%$ (Table~\ref{tab:main}), so in our experiments the compressed-domain model did not match the spatial-domain one, although both are trained on the same JPEG files and the same offline-augmented pool. The factor that we believe mattered most is the resolution of the block grid. With the native $8\times8$ blocks, a $32\times32$ image gives only a $4\times4$ luma grid and a $2\times2$ chroma grid, and the strided stages of a ResNet-50-style network reduce this to almost nothing; an earlier version of our model built this way reached clearly lower accuracy. Regrouping the coefficients into $4\times4$ blocks (an $8\times8$ luma grid), removing the early stride and replacing the noise and block-dropping augmentation by milder photometric jitter together raised the accuracy to the value above. These changes were made together and were not ablated one by one: the ablation of Section~\ref{sec:ablation} studies which frequency bands the classifier needs, not these architectural choices, so the contribution of each of them, including MixUp/CutMix, is a hypothesis rather than a measurement.
+
+\paragraph{What the frequency ablation shows.}
+In the $15$-epoch runs of Section~\ref{sec:ablation}, keeping $28$ of the $64$ coefficients costs $2.5$ points and keeping only $15$ costs $5.5$ points, while no single band (low, mid or high) is sufficient on its own. Information is therefore concentrated in the low frequencies but not exclusively there. This is consistent with the observation of \citet{xu2020learning} that many frequency channels can be removed with little loss, and it suggests that the input, and with it the early layers, could be made cheaper; we did not exploit this in the final model. Because these runs are short, single-seed and still improving at the end, only the large differences between configurations should be trusted.
+
+\paragraph{Training versus test accuracy and errors.}
+At the last epoch the training accuracy is $78.58\%$ while the test accuracy is $92.05\%$. This is not a sign of under-fitting: the training accuracy is computed on mixed and augmented batches, where each image counts partially for two labels, whereas the test images are clean, and dropout and label smoothing affect the training numbers only. The baseline shows the same pattern (Section~\ref{sec:setup}). The remaining errors are concentrated in visually similar classes: for the best-epoch checkpoint ($92.15\%$ accuracy, about $785$ errors), cat images predicted as dog ($100$) and dog images predicted as cat ($69$) alone account for $169$ errors (Table~\ref{tab:confusions}).
+
+\paragraph{Why the gap to the RGB baseline?}
+We did not run experiments to isolate the cause, so the following are untested explanations. First, the ResNet-18 baseline works at full $32\times32$ pixel resolution in its first stage, whereas our network sees $4\times4$-block DCT cells on an $8\times8$ grid, so it has less fine spatial detail in its early layers. Second, our architecture is a ResNet-50-style design built for ImageNet and only rescaled in width and stride; we did not search for a better topology for $32\times32$ inputs. Third, the hyperparameters (width factor, mixing strength, jitter ranges, learning rate) were chosen by hand and not tuned.
+
+\paragraph{Efficiency: no speed advantage in our setting.}
+The motivation for compressed-domain learning is to avoid decoding, and for the RGB baseline loading and CPU decoding indeed account for $4.92$~s of the $6.18$~s end-to-end time on the $10{,}000$ test images (Section~\ref{sec:setup}). Nevertheless, our DCT classifier did not turn out faster (Table~\ref{tab:main}). Its pure inference time ($1.301$~s, $0.130$~ms per image) is about $7\%$ higher than that of the baseline ($1.214$~s), and its end-to-end time of about $9.83$~s is about $1.6$ times that of the baseline. We did not profile the breakdown further. A plausible reason, which we did not test, is that the end-to-end time is dominated by entropy decoding with a single-process Python wrapper (\texttt{jpegio}), which is not as optimized as the decoder used for the RGB pipeline; prior work obtains its speedups with images much larger than $32\times32$ and with modified \texttt{libjpeg} code~\citep{gueguen2018faster}. The slightly higher pure inference time is also plausible, since our network keeps an $8\times8$ grid with $752$ channels through most of its depth, but we did not measure its FLOPs.
+
+\paragraph{Limitations.}
+\begin{itemize}[leftmargin=*,itemsep=2pt]
+    \item \textbf{Scope.} All results are on CIFAR-10 at $32\times32$ with JPEG quality $100$. At lower quality factors the quantization is coarser and the coefficient statistics differ, so our results may not transfer to typical JPEG files. Larger images give a larger block grid, where block splitting may not be needed and where the savings from skipping decoding are larger.
+    \item \textbf{One run per model.} The RGB baseline and the DCT classifier were each trained once, with different seeds ($42$ and $0$), so we have no estimate of the run-to-run variance, and differences of a few tenths of a percentage point should not be over-interpreted.
+    \item \textbf{No validation split.} The test set was evaluated after every epoch. We therefore report the final-epoch accuracy as the headline result (Section~\ref{sec:protocol}); the best-epoch checkpoint ($92.15\%$) is slightly optimistic because it was selected on the test set.
+    \item \textbf{Different training recipes.} Both models use the same JPEG files, the same offline pool and the same MixUp/CutMix probabilities, but their optimization recipes differ (Table~\ref{tab:hparams}): the DCT model uses a one-cycle schedule, label smoothing and online flip and photometric jitter, whereas the baseline uses cosine annealing and none of these. A fully matched recipe could change the gap in either direction.
+    \item \textbf{Short ablation.} The frequency ablation uses $15$-epoch, single-seed runs, whose accuracy ($83.88\%$ for the full-coefficient reference) is far below the $100$-epoch result and was still increasing.
+    \item \textbf{Non-standard step.} The block splitting is exact and has no parameters, but it is not part of a standard JPEG decoder; it adds a small per-batch matrix multiplication that a deployed system would have to include.
+    \item \textbf{Compute budget.} Each model was trained for $100$ epochs on a single GPU session (about $25$~s per epoch for the DCT classifier), with no hyperparameter search. With a larger budget we would tune the architecture for the $8\times8$ grid, repeat the runs over several seeds, add a validation split and ablate the design choices of Section~\ref{sec:method} one by one.
+\end{itemize}
 
 \section{Conclusion}
 \label{sec:conclusion}
-\todo{2--4 sentences: what you built, what you found, what you would do next with more
-time/compute.}
+We built a late-concatenation CNN with $11.78$ million parameters that classifies CIFAR-10 images directly from JPEG DCT coefficients, using an exact regrouping of $8\times8$ DCT blocks into $4\times4$ blocks and DCT-domain augmentation with MixUp/CutMix. It reaches $92.05\%$ test accuracy, $3.2$ points below an RGB ResNet-18 trained on the same JPEG data, and in our setting it was not faster, either in pure inference or end-to-end; the frequency ablation shows that most of the information lies in the low frequencies. With more time we would ablate each design choice separately, tune the architecture for the finer grid, use an optimized partial JPEG decoder, and test lower JPEG qualities and larger images, where the savings from skipping decoding should matter more.
 
 \section*{Individual Contributions}
 \label{sec:contributions}
