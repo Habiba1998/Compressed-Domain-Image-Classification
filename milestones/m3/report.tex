@@ -305,9 +305,13 @@ The motivation for compressed-domain learning is to avoid decoding, and for the 
 We built a late-concatenation CNN with $11.78$ million parameters that classifies CIFAR-10 images directly from JPEG DCT coefficients, using an exact regrouping of $8\times8$ DCT blocks into $4\times4$ blocks and DCT-domain augmentation with MixUp/CutMix. It reaches $92.05\%$ test accuracy, $3.2$ points below an RGB ResNet-18 trained on the same JPEG data, and in our setting it was not faster, either in pure inference or end-to-end; the frequency ablation shows that most of the information lies in the low frequencies. With more time we would ablate each design choice separately, tune the architecture for the finer grid, use an optimized partial JPEG decoder, and test lower JPEG qualities and larger images, where the savings from skipping decoding should matter more.
 
 \section*{Individual Contributions}
-\label{sec:contributions}
-\todo{One sentence per student stating their primary contributions, consistent with
-the peer-evaluation form submitted separately.}
+\section*{Contributions}
+All team members contributed to the project milestones and deliverables as follows:
+\begin{itemize}
+  \item \textbf{Habiba (Student A --- Data \& Baseline):} Developed the JPEG-DCT extraction pipeline and dataset subset selection (M1, Wk 3); trained the RGB-ResNet baseline and recorded initial accuracy (M2, Wk 6); delivered the final RGB baseline including accuracy, decode, and inference time (M3, Wk 9).
+  \item \textbf{Hager (Student B --- Model/Algorithm):} Designed the DCT-domain classifier architecture (M1, Wk 3); built the first DCT-domain classifier and trained checkpoint (M2, Wk 6); delivered the final DCT-domain classifier (M3, Wk 9).
+  \item \textbf{Shahd (Student C --- Evaluation):} Defined the accuracy/speed comparison protocol (M1, Wk 3); conducted preliminary accuracy and speed comparisons (M2, Wk 6); compiled the full accuracy-vs-speed table and DCT band-ablation study, contributing to final reporting and deliverable integration (M3, Wk 9).
+\end{itemize}
 
 \bibliographystyle{unsrtnat}
 \bibliography{references}
