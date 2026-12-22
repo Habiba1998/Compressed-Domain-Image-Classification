@@ -274,6 +274,43 @@ High band only, $u+v\ge 7$                 & 36 & 68.63 & $-15.25$ \\
 \end{itemize}
 These conclusions rest on single $15$-epoch runs whose accuracy was still increasing at the end of training, so the gaps between configurations could change with longer training; only the large differences (for example $6$ versus $28$ versus $64$ coefficients) should be considered reliable.
 
+\paragraph{Test-time band masking.}
+To separate how much information a band contains from how much the trained network relies on it, we also zero the selected coefficients of the \emph{test} images and evaluate the trained $100$-epoch model without retraining (Table~\ref{tab:ablation_testtime}). The same mask is applied to Y, Cb and Cr unless stated otherwise.
+
+\begin{table}[h]
+\centering
+\small
+\caption{Test-time band masking on the trained model (no retraining; best checkpoint, single run). $\Delta$ is the difference to the unmasked model. The reference here ($92.29\%$) is the $100$-epoch model, so absolute values are not comparable with Table~\ref{tab:ablation} ($15$-epoch retraining).}
+\label{tab:ablation_testtime}
+\begin{tabular}{@{}lccc@{}}
+\toprule
+\textbf{Kept coefficients} & \textbf{Count (of 64)} & \textbf{Test acc.\ (\%)} & $\boldsymbol{\Delta}$ \textbf{(pts)} \\
+\midrule
+All coefficients (reference)          & 64 & 92.29 & --- \\
+All except DC                         & 63 & 89.68 & $-2.61$ \\
+Low-pass, first 36 (zig-zag)          & 36 & 86.55 & $-5.74$ \\
+Low-pass, first 28                    & 28 & 80.64 & $-11.65$ \\
+Low-pass, first 21                    & 21 & 68.16 & $-24.13$ \\
+Low-pass, first 15                    & 15 & 39.72 & $-52.57$ \\
+Low-pass, first 10                    & 10 & 20.30 & $-71.99$ \\
+Low-pass, first 6 ($u+v\le 2$)        &  6 & 15.71 & $-76.58$ \\
+Low-pass, first 3                     &  3 & 16.20 & $-76.09$ \\
+DC only                               &  1 & 15.24 & $-77.05$ \\
+Mid band only, $3\le u+v\le 6$        & 22 & 58.44 & $-33.85$ \\
+High band only, $u+v\ge 7$            & 36 & 22.88 & $-69.41$ \\
+Luma only (Cb, Cr removed)            & 64 (Y) & 85.55 & $-6.74$ \\
+Chroma only (Y removed)               & 64 (Cb/Cr) & 15.62 & $-76.67$ \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{itemize}[leftmargin=*,itemsep=1pt]
+    \item \textbf{The trained network depends strongly on the removed coefficients.} Masking at test time is much more damaging than retraining on the same band: the first $6$ coefficients give $15.7\%$ when masked but $71.0\%$ when the network is retrained on them, and the high band gives $22.9\%$ versus $68.6\%$. The information is present in the band, but a network trained on all coefficients cannot use it in isolation.
+    \item \textbf{The two protocols agree once enough low frequencies are kept.} With the first $28$ coefficients the masked model reaches $80.6\%$, close to the $81.4\%$ of the retrained one; below $21$ coefficients the masked model collapses.
+    \item \textbf{DC and chroma.} Removing DC costs $2.6$ points. Luma alone reaches $85.6\%$ ($-6.7$ points), whereas chroma alone is at chance level ($15.6\%$), so most of the discriminative information is in Y.
+    \item \textbf{Mid band over high band.} In both protocols the mid band ($58.4\%$ masked, $74.1\%$ retrained) is more useful than the high band ($22.9\%$, $68.6\%$).
+\end{itemize}
+
 \section{Discussion \& Limitations}
 \label{sec:discussion}
 \paragraph{What worked.}
