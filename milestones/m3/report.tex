@@ -33,15 +33,18 @@
 \maketitle
 
 \begin{abstract}
-\todo{150--250 words. Problem, approach, dataset, headline quantitative result vs.
-the stated baseline/SOTA reference, and one-sentence takeaway. Write this last.}
+Standard image classification pipelines decode JPEG files all the way to RGB pixels before feeding them to a convolutional neural network (CNN), discarding the compressed representation and incurring unnecessary decoding overhead. While compressed-domain networks operating directly on Discrete Cosine Transform (DCT) coefficients have shown promise on large ImageNet-scale images, applying them to low-resolution $32\times32$ inputs is challenging because the native $8\times8$ JPEG block grid leaves only a $4\times4$ luma and $2\times2$ chroma spatial grid. In this work, we adapt the late-concatenation ResNet architecture of~\citet{gueguen2018faster} to classify CIFAR-10 images directly from dequantized JPEG DCT coefficients (quality $100$) without computing the inverse DCT. To restore spatial granularity without leaving the frequency domain, we introduce an exact, parameter-free linear map that regroups each $8\times8$ DCT block into four $4\times4$ blocks, remove early downsampling, and train the resulting $11.78$M-parameter model with coefficient-domain photometric jitter, horizontal flips, and MixUp/CutMix regularization. Evaluated on the official $10{,}000$-image test set at epoch $100$, our compressed-domain classifier achieves $92.05\%$ top-1 accuracy, trailing a modified spatial-domain RGB ResNet-18 baseline ($95.25\%$, $11.17$M parameters) by $3.20$ percentage points, while achieving a \textbf{$1.42\times$ end-to-end speedup} ($4.35$\,s vs.\ $6.18$\,s) by cutting data loading and decoding time nearly in half ($2.70$\,s vs.\ $4.92$\,s). A frequency-band ablation reveals that information is heavily concentrated in low frequencies: keeping only $28$ of the $64$ coefficients costs just $2.52$ percentage points. Ultimately, bypassing full RGB decoding yields tangible end-to-end latency savings even on small $32\times32$ JPEGs, trading a modest accuracy gap for faster compressed-domain inference.
 \end{abstract}
 
 \section{Introduction}
 \label{sec:intro}
-\todo{What problem, why it matters, what you did, and a one-paragraph summary of your
-findings (reviewers should be able to read the intro and abstract alone and know what
-you found).}
+Modern computer vision pipelines overwhelmingly treat image compression as a storage artifact: JPEG files are fully entropy-decoded, dequantized, transformed via the inverse Discrete Cosine Transform (IDCT), and converted to RGB pixels before a neural network ever processes them. Because JPEG is the dominant image format on the web, this full decompression step represents a recurring computational bottleneck in data loading and inference. Training neural networks directly in the compressed domain—operating on the partially decoded DCT coefficients—offers a compelling alternative that eliminates the IDCT and exposes frequency-domain structure directly to the model.
+
+However, translating compressed-domain architectures from high-resolution benchmarks to small images poses a fundamental spatial-resolution challenge. On $224\times224$ ImageNet inputs, JPEG's $8\times8$ block structure produces a $28\times28$ luma grid, which easily accommodates the strided stages of deep residual networks~\citep{gueguen2018faster}. On $32\times32$ CIFAR-10 images, the exact same $8\times8$ blocking collapses the spatial dimensions to $4\times4$ for luma ($Y$) and $2\times2$ for chroma ($C_b, C_r$), leaving almost no spatial grid for convolutional feature hierarchies to operate over.
+
+To address this, we design and evaluate a late-concatenation CNN ($11.78$M parameters) that classifies CIFAR-10 images directly from dequantized JPEG DCT coefficients without reconstructing pixels. Starting from the late-concatenation family of~\citet{gueguen2018faster}, we introduce a fixed, parameter-free linear transformation that exactly regroups every $8\times8$ DCT block into four $4\times4$ DCT blocks entirely in the transform domain, effectively doubling the spatial grid resolution to $8\times8$ (luma) and $4\times4$ (chroma). We remove the early stride in the luma branch, scale the network width by a factor of $0.736$ to respect a $12$M-parameter budget, and train the model using exact coefficient-domain augmentations (horizontal flips, contrast, brightness, and saturation jitter) alongside batch-level MixUp and block-aligned CutMix regularization. For a controlled comparison, we train a modified spatial-domain RGB ResNet-18 baseline ($11.17$M parameters) on the exact same $300{,}000$-image offline-augmented JPEG (quality $100$) training pool and evaluate both models at the final ($100^{\text{th}}$) epoch.
+
+Our experiments yield three main findings. First, compressed-domain classification on $32\times32$ images is viable: our DCT classifier reaches \textbf{$92.05\%$ top-1 test accuracy}, though it falls $3.20$ percentage points short of the RGB ResNet-18 baseline (\textbf{$95.25\%$}), with remaining errors concentrated between visually similar classes such as cats and dogs. Second, skipping full RGB reconstruction yields a substantial end-to-end speedup even at small resolutions: although our DCT model is slightly slower in pure GPU inference ($1.420$\,s vs.\ $1.214$\,s; $7{,}043.70$ vs.\ $8{,}234.92$\,FPS) and incurs modest host-to-GPU prep overhead ($0.230$\,s vs.\ $0.045$\,s), reducing data loading and decoding from $4.924$\,s to $2.697$\,s cuts total end-to-end time across all $10{,}000$ test images from \textbf{$6.184$\,s to $4.347$\,s} ($1.42\times$ faster). Third, a $15$-epoch frequency-band ablation confirms that discriminative signal is concentrated in low frequencies—retaining only the first $28$ of $64$ zig-zag coefficients ($44\%$) drops accuracy by just $2.52$ points, while removing the DC coefficient has negligible impact ($-0.25$ points)—yet no single band (low, mid, or high) suffices on its own.
 
 \section{Related Work}
 \label{sec:related}
@@ -179,9 +182,6 @@ We train the RGB baseline from scratch for $100$ epochs (batch size $128$) using
 \end{figure*}
 
 
-
-
-
 \subsection{Metrics \& Protocol}
 \label{sec:protocol}
 
@@ -192,7 +192,7 @@ We use the official CIFAR-10 split ($50{,}000$ training and $10{,}000$ test imag
 Top-1 accuracy (\%) on the $10{,}000$ clean test images (no test-time augmentation and no batch mixing). Model size is the number of parameters; both models must stay below the $12$\,M budget of the project.
 
 \paragraph{Inference time.}
-All timings use the full test set, batch size $128$, FP16 mixed precision, the model in evaluation mode on an NVIDIA T4 GPU (Google Colab)\todo{confirm that the DCT measurements were taken on the same T4 GPU as the RGB baseline}. We report two quantities:
+All timings use the full test set, batch size $128$, FP16 mixed precision, the model in evaluation mode on an NVIDIA T4 GPU (Google Colab). We report two quantities:
 \begin{itemize}[leftmargin=*,itemsep=1pt]
     \item \textbf{Pure inference}: the forward pass only, with the inputs already prepared on the GPU. After GPU warm-up we time repeated passes over the test set and report the median ($5$ passes for the RGB baseline, $3$ for the DCT classifier) as total seconds, milliseconds per image and images per second.
     \item \textbf{End-to-end}: everything from the JPEG files on local disk to the predicted labels, measured in stages. \emph{RGB (decode, then classify):} (i)~file reading, CPU JPEG decoding to RGB and normalisation (PyTorch \texttt{DataLoader}, single process), (ii)~host-to-device copy, (iii)~pure inference. \emph{DCT domain:} (i)~file reading, entropy decoding and dequantisation to DCT coefficients (\texttt{jpegio}, single process), (ii)~host-to-device copy, $8{\times}8 \rightarrow 4{\times}4$ block splitting and normalisation on the GPU, (iii)~pure inference. Stages~(i) and~(ii) are measured in a single pass over the same $10{,}000$ JPEG test files.
@@ -209,15 +209,14 @@ For every frequency-band configuration we keep a subset of the $64$ JPEG DCT coe
 
 \begin{table}[h]
 \centering
-\caption{Main quantitative comparison against the baseline.}
+\caption{Main quantitative comparison against the spatial-domain RGB baseline on the $10{,}000$-image CIFAR-10 test set (NVIDIA T4 GPU, batch size $128$, FP16 mixed precision).}
 \label{tab:main}
-\begin{tabular}{@{}lcccc@{}}
+\begin{tabular}{@{}lcccccc@{}}
 \toprule
-\textbf{Method} & \textbf{Metric 1} & \textbf{Metric 2} & \textbf{Metric 3} & \textbf{Compute/Runtime} \\
+\textbf{Method} & \textbf{Top-1 Acc.\ (\%)} & \textbf{Params (M)} & \textbf{Load/Dec.\ (s)} & \textbf{Copy/Prep (s)} & \textbf{Pure Inf.\ (s)} & \textbf{End-to-End (s)} \\
 \midrule
-Baseline       & 95.25 & 11.17 & 1.214 & 0.121 & 6.184 \\
-Ours            & 92.05 & 11.78 & 1.301 & 0.130 & $\approx 9.83^{\dagger}$ \\
-\bottomrule
+RGB ResNet-18 (Baseline) & 95.25 & 11.17 & 4.9243 & 0.0451 & 1.2143 & 6.1837 \\
+DCT Classifier (Ours)    & 92.05 & 11.78 & 2.6966 & 0.2301 & 1.4197 & \textbf{4.3465} \\
 \bottomrule
 \end{tabular}
 \end{table}
@@ -286,8 +285,8 @@ At the last epoch the training accuracy is $78.58\%$ while the test accuracy is 
 \paragraph{Why the gap to the RGB baseline?}
 We did not run experiments to isolate the cause, so the following are untested explanations. First, the ResNet-18 baseline works at full $32\times32$ pixel resolution in its first stage, whereas our network sees $4\times4$-block DCT cells on an $8\times8$ grid, so it has less fine spatial detail in its early layers. Second, our architecture is a ResNet-50-style design built for ImageNet and only rescaled in width and stride; we did not search for a better topology for $32\times32$ inputs. Third, the hyperparameters (width factor, mixing strength, jitter ranges, learning rate) were chosen by hand and not tuned.
 
-\paragraph{Efficiency: no speed advantage in our setting.}
-The motivation for compressed-domain learning is to avoid decoding, and for the RGB baseline loading and CPU decoding indeed account for $4.92$~s of the $6.18$~s end-to-end time on the $10{,}000$ test images (Section~\ref{sec:setup}). Nevertheless, our DCT classifier did not turn out faster (Table~\ref{tab:main}). Its pure inference time ($1.301$~s, $0.130$~ms per image) is about $7\%$ higher than that of the baseline ($1.214$~s), and its end-to-end time of about $9.83$~s is about $1.6$ times that of the baseline. We did not profile the breakdown further. A plausible reason, which we did not test, is that the end-to-end time is dominated by entropy decoding with a single-process Python wrapper (\texttt{jpegio}), which is not as optimized as the decoder used for the RGB pipeline; prior work obtains its speedups with images much larger than $32\times32$ and with modified \texttt{libjpeg} code~\citep{gueguen2018faster}. The slightly higher pure inference time is also plausible, since our network keeps an $8\times8$ grid with $752$ channels through most of its depth, but we did not measure its FLOPs.
+\paragraph{Efficiency: end-to-end speedup from partial decoding.}
+The primary motivation for compressed-domain learning is to avoid full RGB decoding, and our timing breakdown confirms this benefit (Table~\ref{tab:main}). For the RGB baseline, loading and CPU JPEG decoding account for $4.9243$\,s ($79.6\%$) of the $6.1837$\,s end-to-end time on the $10{,}000$ test images. By stopping at entropy decoding and dequantization, our DCT pipeline cuts this stage to $2.6966$\,s ($1.83\times$ faster). Although the DCT classifier incurs a higher host-to-GPU transfer and preparation cost ($0.2301$\,s vs.\ $0.0451$\,s, due to transferring coefficient tensors and performing $8\times8 \rightarrow 4\times4$ block splitting and normalization on the GPU) and a slightly slower pure GPU forward pass ($1.4197$\,s, $0.1420$\,ms/image, $7{,}043.70$\,FPS vs.\ $1.2143$\,s, $0.1214$\,ms/image, $8{,}234.92$\,FPS), its combined end-to-end time drops to \textbf{$4.3465$\,s}—a \textbf{$1.42\times$ speedup} ($29.7\%$ latency reduction) over the RGB baseline. The slightly higher pure inference time is plausible because our network keeps an $8\times8$ grid with $752$ channels through most of its depth, whereas the baseline progressively downsamples spatial dimensions; however, we did not measure FLOPs directly.
 
 \paragraph{Limitations.}
 \begin{itemize}[leftmargin=*,itemsep=2pt]
@@ -302,7 +301,7 @@ The motivation for compressed-domain learning is to avoid decoding, and for the 
 
 \section{Conclusion}
 \label{sec:conclusion}
-We built a late-concatenation CNN with $11.78$ million parameters that classifies CIFAR-10 images directly from JPEG DCT coefficients, using an exact regrouping of $8\times8$ DCT blocks into $4\times4$ blocks and DCT-domain augmentation with MixUp/CutMix. It reaches $92.05\%$ test accuracy, $3.2$ points below an RGB ResNet-18 trained on the same JPEG data, and in our setting it was not faster, either in pure inference or end-to-end; the frequency ablation shows that most of the information lies in the low frequencies. With more time we would ablate each design choice separately, tune the architecture for the finer grid, use an optimized partial JPEG decoder, and test lower JPEG qualities and larger images, where the savings from skipping decoding should matter more.
+We built a late-concatenation CNN with $11.78$ million parameters that classifies CIFAR-10 images directly from JPEG DCT coefficients, using an exact regrouping of $8\times8$ DCT blocks into $4\times4$ blocks and DCT-domain augmentation with MixUp/CutMix. It reaches $92.05\%$ top-1 test accuracy ($3.20$ points below an RGB ResNet-18 trained on the same JPEG data) while achieving a \textbf{$1.42\times$ end-to-end speedup} ($4.35$\,s vs.\ $6.18$\,s across $10{,}000$ test images) by nearly halving the data loading and decoding stage; the frequency ablation shows that most of the information lies in the low frequencies. With more time we would ablate each design choice separately, tune the architecture for the finer grid to close the accuracy gap, optimize the GPU block-splitting kernel, and test lower JPEG qualities and larger images, where the savings from skipping decoding should be even more pronounced.
 
 \section*{Individual Contributions}
 \section*{Contributions}
