@@ -1,0 +1,17 @@
+{
+ "all 64 (reference)": 0.9229,
+ "DC only": 0.1524,
+ "low-pass 3": 0.162,
+ "low-pass 6": 0.1571,
+ "low-pass 10": 0.203,
+ "low-pass 15": 0.3972,
+ "low-pass 21": 0.6816,
+ "low-pass 28": 0.8064,
+ "low-pass 36": 0.8655,
+ "low band only (u+v<=2)": 0.1571,
+ "mid band only (u+v 3-6)": 0.5844,
+ "high band only (u+v>=7)": 0.2288,
+ "no DC (all AC)": 0.8968,
+ "luma only (no Cb/Cr)": 0.8555,
+ "chroma only (no Y)": 0.1562
+}
