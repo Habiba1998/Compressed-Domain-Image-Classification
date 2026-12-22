@@ -311,6 +311,13 @@ Chroma only (Y removed)               & 64 (Cb/Cr) & 15.62 & $-76.67$ \\
     \item \textbf{Mid band over high band.} In both protocols the mid band ($58.4\%$ masked, $74.1\%$ retrained) is more useful than the high band ($22.9\%$, $68.6\%$).
 \end{itemize}
 
+\begin{figure}[H]
+\centering
+\IfFileExists{images/band_ablation_test_time.png}{\includegraphics[width=0.8\linewidth]{images/band_ablation_test_time.png}}{\todo{add images/band\_ablation\_test\_time.png}}
+\caption{Test accuracy of the trained model when only the selected frequency bands are kept at test time (no retraining; the dashed line is the unmasked model).}
+\label{fig:ablation_testtime}
+\end{figure}
+
 \section{Discussion \& Limitations}
 \label{sec:discussion}
 \paragraph{What worked.}
