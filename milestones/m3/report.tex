@@ -17,6 +17,7 @@
 \usepackage{xcolor}
 \usepackage{caption}
 \usepackage{subcaption}
+\usepackage{float}
 
 \newcommand{\todo}[1]{\textcolor{red}{\textbf{[TODO: #1]}}}
 
@@ -64,7 +65,7 @@ Most of the work above is evaluated on ImageNet-scale inputs~\citep{gueguen2018f
 \label{sec:method}
 Our classifier receives the dequantized DCT coefficients stored in the JPEG file of each image and never reconstructs pixels. The pipeline has three parts (Figure~\ref{fig:arch}): an input representation, in which the $8\times8$ DCT blocks are regrouped into $4\times4$ DCT blocks and normalized (Section~\ref{sec:input}); a late-concatenation CNN (Section~\ref{sec:arch}); and a training procedure with DCT-domain augmentation and MixUp/CutMix (Section~\ref{sec:training}).
 
-\begin{figure}[h]
+\begin{figure}[H]
 \centering
 \includegraphics[width=0.85\linewidth]{images/lateconcat_arch.png}
 \caption{Architecture of the compressed-domain classifier ($11{,}778{,}061$ parameters). The coefficients read from the JPEG file are regrouped by a fixed linear map into $4\times4$ DCT blocks. The luma path keeps the $8\times8$ grid; the two chroma planes are processed by a single $3\times3$ convolution and upsampled to the same grid before concatenation. The widths shown correspond to the width factor $0.736$.}
@@ -162,7 +163,7 @@ We train the RGB baseline from scratch for $100$ epochs (batch size $128$) using
     \item \textbf{Inference Benchmark Reference:} On an NVIDIA T4 GPU (batch size $128$, FP16 mixed precision), the RGB baseline requires $4.9243\text{ s}$ for data loading and CPU JPEG decoding, $0.0451\text{ s}$ for host-to-device transfer, and $1.2143\text{ s}$ for pure model inference ($0.1214\text{ ms}$/image; $8{,}234.92\text{ FPS}$), totaling $6.1837\text{ s}$ end-to-end across all $10{,}000$ test images.
 \end{itemize}
 
-\begin{figure*}[t]
+\begin{figure*}[H]
     \centering
     \begin{subfigure}[b]{0.48\textwidth}
         \centering
@@ -211,6 +212,7 @@ For every frequency-band configuration we keep a subset of the $64$ JPEG DCT coe
 \centering
 \caption{Main quantitative comparison against the spatial-domain RGB baseline on the $10{,}000$-image CIFAR-10 test set (NVIDIA T4 GPU, batch size $128$, FP16 mixed precision).}
 \label{tab:main}
+\resizebox{\textwidth}{!}{%
 \begin{tabular}{@{}lcccccc@{}}
 \toprule
 \textbf{Method} & \textbf{Top-1 Acc.\ (\%)} & \textbf{Params (M)} & \textbf{Load/Dec.\ (s)} & \textbf{Copy/Prep (s)} & \textbf{Pure Inf.\ (s)} & \textbf{End-to-End (s)} \\
@@ -218,10 +220,11 @@ For every frequency-band configuration we keep a subset of the $64$ JPEG DCT coe
 RGB ResNet-18 (Baseline) & 95.25 & 11.17 & 4.9243 & 0.0451 & 1.2143 & 6.1837 \\
 DCT Classifier (Ours)    & 92.05 & 11.78 & 2.6966 & 0.2301 & 1.4197 & \textbf{4.3465} \\
 \bottomrule
-\end{tabular}
+\end{tabular}%
+}
 \end{table}
 
-\begin{figure}[h]
+\begin{figure}[H]
 \centering
 % \includegraphics[width=0.48\linewidth]{figures/qual1.png}
 % \includegraphics[width=0.48\linewidth]{figures/qual2.png}
@@ -255,7 +258,7 @@ High band only, $u+v\ge 7$                 & 36 & 68.63 & $-15.25$ \\
 \end{tabular}
 \end{table}
 
-\begin{figure}[h]
+\begin{figure}[H]
 \centering
 \IfFileExists{images/band_ablation_retrain.png}{\includegraphics[width=0.8\linewidth]{images/band_ablation_retrain.png}}{\todo{add images/band\_ablation\_retrain.png (saved by the ablation notebook in its figures folder)}}
 \caption{Test accuracy of the retrained classifiers for each frequency-band configuration (the dashed line is the all-coefficient reference).}
@@ -302,6 +305,15 @@ The primary motivation for compressed-domain learning is to avoid full RGB decod
 \section{Conclusion}
 \label{sec:conclusion}
 We built a late-concatenation CNN with $11.78$ million parameters that classifies CIFAR-10 images directly from JPEG DCT coefficients, using an exact regrouping of $8\times8$ DCT blocks into $4\times4$ blocks and DCT-domain augmentation with MixUp/CutMix. It reaches $92.05\%$ top-1 test accuracy ($3.20$ points below an RGB ResNet-18 trained on the same JPEG data) while achieving a \textbf{$1.42\times$ end-to-end speedup} ($4.35$\,s vs.\ $6.18$\,s across $10{,}000$ test images) by nearly halving the data loading and decoding stage; the frequency ablation shows that most of the information lies in the low frequencies. With more time we would ablate each design choice separately, tune the architecture for the finer grid to close the accuracy gap, optimize the GPU block-splitting kernel, and test lower JPEG qualities and larger images, where the savings from skipping decoding should be even more pronounced.
+
+\section{Project Repository}
+\label{sec:repository}
+
+The complete source code and implementation of our Compressed-Domain Image Classification project are available in the following GitHub repository. The repository includes the data preprocessing scripts, JPEG DCT coefficient extraction, model implementations, training and evaluation notebooks, and experimental results.
+
+\begin{center}
+    \url{git@github.com:Habiba1998/Compressed-Domain-Image-Classification.git}
+\end{center}
 
 \section*{Individual Contributions}
 \section*{Contributions}
@@ -374,7 +386,7 @@ Create the output archive and copy it to Drive      & 221.78 \\
 \end{table}
 
 \subsection{Most frequent confusions}
-\begin{table}[h]
+\begin{table}[H]
 \centering
 \small
 \caption{Most frequent confusions of the DCT classifier on the test set (best-epoch checkpoint, $92.15\%$ accuracy).}
