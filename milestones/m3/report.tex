@@ -224,14 +224,27 @@ DCT Classifier (Ours)    & 92.29 & 11.78 & 2.6966 & 0.2301 & 1.4197 & \textbf{4.
 }
 \end{table}
 
-\begin{figure}[H]
+\paragraph{Accuracy versus speed.}
+Table~\ref{tab:main} compares the compressed-domain DCT classifier with the spatial-domain RGB ResNet-18 baseline on the $10{,}000$ CIFAR-10 test images. Besides top-1 accuracy and model size, it breaks the inference time into three stages: loading and decoding the JPEG files (\emph{Load/Dec.}), copying and preparing the data on the GPU (\emph{Copy/Prep}), and the forward pass itself (\emph{Pure Inf.}); their sum is the end-to-end time from JPEG file to predicted label. The last row gives the DCT classifier relative to the baseline.
+
+\begin{table}[H]
 \centering
-% \includegraphics[width=0.48\linewidth]{figures/qual1.png}
-% \includegraphics[width=0.48\linewidth]{figures/qual2.png}
-\caption{\todo{Qualitative comparison. Describe exactly what is shown, including any
-failure cases -- do not caption a figure with what you expected it to show.}}
-\label{fig:qual}
-\end{figure}
+\small
+\setlength{\tabcolsep}{4pt}
+\caption{Accuracy versus speed on the $10{,}000$-image CIFAR-10 test set (NVIDIA T4 GPU, batch size 128, FP16 mixed precision). End-to-End = Load/Dec.\ + Copy/Prep + Pure Inf. The DCT accuracy is the best-epoch checkpoint; the RGB accuracy is the final (100th) epoch. The last row gives the DCT classifier relative to the RGB baseline.}
+\label{tab:main}
+\resizebox{\linewidth}{!}{%
+\begin{tabular}{@{}lccccccccc@{}}
+\toprule
+Method & Top-1 (\%) & Params (M) & Load/Dec.\ (s) & Copy/Prep (s) & Pure Inf.\ (s) & ms/img & FPS & End-to-End (s) \\
+\midrule
+RGB ResNet-18 (Baseline) & 95.25 & 11.17 & 4.9243 & 0.0451 & 1.2143 & 0.1214 & 8234.92 & 6.1837 \\
+DCT Classifier (Ours)    & 92.29 & 11.78 & 2.6966 & 0.2301 & 1.4197 & 0.1420 & 7043.70 & 4.3465 \\
+\midrule
+DCT vs.\ RGB & $-2.96$ pts & $+0.61$ & $0.55\times$ & $5.10\times$ & $1.17\times$ & $1.17\times$ & $0.86\times$ & $0.70\times$ \\
+\bottomrule
+\end{tabular}}
+\end{table}
 
 \subsection{Ablation Studies}
 \label{sec:ablation}
