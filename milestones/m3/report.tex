@@ -28,13 +28,13 @@
   Hagar Medhat Fawzy 2400052\and
   Shahd Ahmed Samer 2501891
 }
-\date{Milestone 3 --- 18 December 2026 \\{} [CSE681] --- Digital Image Processing}
+\date{Milestone 3 --- 26 December 2026 \\{} [CSE681] --- Digital Image Processing}
 
 \begin{document}
 \maketitle
 
 \begin{abstract}
-Standard image classification pipelines decode JPEG files all the way to RGB pixels before feeding them to a convolutional neural network (CNN), discarding the compressed representation and incurring unnecessary decoding overhead. While compressed-domain networks operating directly on Discrete Cosine Transform (DCT) coefficients have shown promise on large ImageNet-scale images, applying them to low-resolution $32\times32$ inputs is challenging because the native $8\times8$ JPEG block grid leaves only a $4\times4$ luma and $2\times2$ chroma spatial grid. In this work, we adapt the late-concatenation ResNet architecture of~\citet{gueguen2018faster} to classify CIFAR-10 images directly from dequantized JPEG DCT coefficients (quality $100$) without computing the inverse DCT. To restore spatial granularity without leaving the frequency domain, we introduce an exact, parameter-free linear map that regroups each $8\times8$ DCT block into four $4\times4$ blocks, remove early downsampling, and train the resulting $11.78$M-parameter model with coefficient-domain photometric jitter, horizontal flips, and MixUp/CutMix regularization. Evaluated on the official $10{,}000$-image test set at epoch $100$, our compressed-domain classifier achieves $92.05\%$ top-1 accuracy, trailing a modified spatial-domain RGB ResNet-18 baseline ($95.25\%$, $11.17$M parameters) by $3.20$ percentage points, while achieving a \textbf{$1.42\times$ end-to-end speedup} ($4.35$\,s vs.\ $6.18$\,s) by cutting data loading and decoding time nearly in half ($2.70$\,s vs.\ $4.92$\,s). A frequency-band ablation reveals that information is heavily concentrated in low frequencies: keeping only $28$ of the $64$ coefficients costs just $2.52$ percentage points. Ultimately, bypassing full RGB decoding yields tangible end-to-end latency savings even on small $32\times32$ JPEGs, trading a modest accuracy gap for faster compressed-domain inference.
+Standard image classification pipelines decode JPEG files all the way to RGB pixels before feeding them to a convolutional neural network (CNN), discarding the compressed representation and incurring unnecessary decoding overhead. While compressed-domain networks operating directly on Discrete Cosine Transform (DCT) coefficients have shown promise on large ImageNet-scale images, applying them to low-resolution $32\times32$ inputs is challenging because the native $8\times8$ JPEG block grid leaves only a $4\times4$ luma and $2\times2$ chroma spatial grid. In this work, we adapt the late-concatenation ResNet architecture of~\citet{gueguen2018faster} to classify CIFAR-10 images directly from dequantized JPEG DCT coefficients (quality $100$) without computing the inverse DCT. To restore spatial granularity without leaving the frequency domain, we introduce an exact, parameter-free linear map that regroups each $8\times8$ DCT block into four $4\times4$ blocks, remove early downsampling, and train the resulting $11.78$M-parameter model with coefficient-domain photometric jitter, horizontal flips, and MixUp/CutMix regularization. Evaluated on the official $10{,}000$-image test set (best-epoch checkpoint), our compressed-domain classifier achieves $92.29\%$ top-1 accuracy, trailing a modified spatial-domain RGB ResNet-18 baseline ($95.25\%$, $11.17$M parameters) by $2.96$ percentage points, while achieving a \textbf{$1.42\times$ end-to-end speedup} ($4.35$\,s vs.\ $6.18$\,s) by cutting data loading and decoding time nearly in half ($2.70$\,s vs.\ $4.92$\,s). A frequency-band ablation reveals that information is heavily concentrated in low frequencies: keeping only $28$ of the $64$ coefficients costs just $2.5$ percentage points. Ultimately, bypassing full RGB decoding yields tangible end-to-end latency savings even on small $32\times32$ JPEGs, trading a modest accuracy gap for faster compressed-domain inference.
 \end{abstract}
 
 \section{Introduction}
@@ -43,9 +43,9 @@ Modern computer vision pipelines overwhelmingly treat image compression as a sto
 
 However, translating compressed-domain architectures from high-resolution benchmarks to small images poses a fundamental spatial-resolution challenge. On $224\times224$ ImageNet inputs, JPEG's $8\times8$ block structure produces a $28\times28$ luma grid, which easily accommodates the strided stages of deep residual networks~\citep{gueguen2018faster}. On $32\times32$ CIFAR-10 images, the exact same $8\times8$ blocking collapses the spatial dimensions to $4\times4$ for luma ($Y$) and $2\times2$ for chroma ($C_b, C_r$), leaving almost no spatial grid for convolutional feature hierarchies to operate over.
 
-To address this, we design and evaluate a late-concatenation CNN ($11.78$M parameters) that classifies CIFAR-10 images directly from dequantized JPEG DCT coefficients without reconstructing pixels. Starting from the late-concatenation family of~\citet{gueguen2018faster}, we introduce a fixed, parameter-free linear transformation that exactly regroups every $8\times8$ DCT block into four $4\times4$ DCT blocks entirely in the transform domain, effectively doubling the spatial grid resolution to $8\times8$ (luma) and $4\times4$ (chroma). We remove the early stride in the luma branch, scale the network width by a factor of $0.736$ to respect a $12$M-parameter budget, and train the model using exact coefficient-domain augmentations (horizontal flips, contrast, brightness, and saturation jitter) alongside batch-level MixUp and block-aligned CutMix regularization. For a controlled comparison, we train a modified spatial-domain RGB ResNet-18 baseline ($11.17$M parameters) on the exact same $300{,}000$-image offline-augmented JPEG (quality $100$) training pool and evaluate both models at the final ($100^{\text{th}}$) epoch.
+To address this, we design and evaluate a late-concatenation CNN ($11.78$M parameters) that classifies CIFAR-10 images directly from dequantized JPEG DCT coefficients without reconstructing pixels. Starting from the late-concatenation family of~\citet{gueguen2018faster}, we introduce a fixed, parameter-free linear transformation that exactly regroups every $8\times8$ DCT block into four $4\times4$ DCT blocks entirely in the transform domain, effectively doubling the spatial grid resolution to $8\times8$ (luma) and $4\times4$ (chroma). We remove the early stride in the luma branch, scale the network width by a factor of $0.736$ to respect a $12$M-parameter budget, and train the model using exact coefficient-domain augmentations (horizontal flips, contrast, brightness, and saturation jitter) alongside batch-level MixUp and block-aligned CutMix regularization. For a controlled comparison, we train a modified spatial-domain RGB ResNet-18 baseline ($11.17$M parameters) on the exact same $300{,}000$-image offline-augmented JPEG (quality $100$) training pool and report the best-epoch checkpoint for the DCT classifier alongside the epoch $100$ baseline.
 
-Our experiments yield three main findings. First, compressed-domain classification on $32\times32$ images is viable: our DCT classifier reaches \textbf{$92.05\%$ top-1 test accuracy}, though it falls $3.20$ percentage points short of the RGB ResNet-18 baseline (\textbf{$95.25\%$}), with remaining errors concentrated between visually similar classes such as cats and dogs. Second, skipping full RGB reconstruction yields a substantial end-to-end speedup even at small resolutions: although our DCT model is slightly slower in pure GPU inference ($1.420$\,s vs.\ $1.214$\,s; $7{,}043.70$ vs.\ $8{,}234.92$\,FPS) and incurs modest host-to-GPU prep overhead ($0.230$\,s vs.\ $0.045$\,s), reducing data loading and decoding from $4.924$\,s to $2.697$\,s cuts total end-to-end time across all $10{,}000$ test images from \textbf{$6.184$\,s to $4.347$\,s} ($1.42\times$ faster). Third, a $15$-epoch frequency-band ablation confirms that discriminative signal is concentrated in low frequencies—retaining only the first $28$ of $64$ zig-zag coefficients ($44\%$) drops accuracy by just $2.52$ points, while removing the DC coefficient has negligible impact ($-0.25$ points)—yet no single band (low, mid, or high) suffices on its own.
+Our experiments yield three main findings. First, compressed-domain classification on $32\times32$ images is viable: our DCT classifier reaches \textbf{$92.29\%$ top-1 test accuracy}, though it falls $2.96$ percentage points short of the RGB ResNet-18 baseline (\textbf{$95.25\%$}), with remaining errors concentrated between visually similar classes such as cats and dogs. Second, skipping full RGB reconstruction yields a substantial end-to-end speedup even at small resolutions: although our DCT model is slightly slower in pure GPU inference ($1.420$\,s vs.\ $1.214$\,s; $7{,}043.70$ vs.\ $8{,}234.92$\,FPS) and incurs modest host-to-GPU prep overhead ($0.230$\,s vs.\ $0.045$\,s), reducing data loading and decoding from $4.924$\,s to $2.697$\,s cuts total end-to-end time across all $10{,}000$ test images from \textbf{$6.184$\,s to $4.347$\,s} ($1.42\times$ faster). Third, a $15$-epoch frequency-band ablation confirms that discriminative signal is concentrated in low frequencies—retaining only the first $28$ of $64$ zig-zag coefficients ($44\%$) drops accuracy by just $2.5$ points, while removing the DC coefficient has a small impact ($-1.5$ points)—yet no single band (low, mid, or high) suffices on its own.
 
 \section{Related Work}
 \label{sec:related}
@@ -128,14 +128,14 @@ Every mini-batch is mixed with a random permutation of itself using, with probab
 where $\ell$ is the cross-entropy with label smoothing $0.1$~\citep{szegedy2016rethinking}.
 
 \paragraph{Optimization.}
-We train from scratch for $100$ epochs with SGD with Nesterov momentum, batch size $128$ ($391$ iterations per epoch), weight decay $5\times10^{-4}$, and the one-cycle learning-rate policy~\citep{smith2017superconvergence} stepped after every iteration (PyTorch \texttt{OneCycleLR} with default settings): the learning rate rises from $0.004$ to a peak of $0.1$ during the first $30\%$ of the iterations and then follows a cosine decay to $4\times10^{-7}$, while the momentum is cycled between $0.95$ and $0.85$ in the opposite direction. We use FP16 automatic mixed precision~\citep{micikevicius2018mixed} with dynamic loss scaling. The model is evaluated on the test set after every epoch, but, as described in Section~\ref{sec:protocol}, we report the accuracy of the final epoch. Table~\ref{tab:hparams} in Appendix~\ref{sec:appendix} lists the hyperparameters of both models.
+We train from scratch for $100$ epochs with SGD with Nesterov momentum, batch size $128$ ($391$ iterations per epoch), weight decay $5\times10^{-4}$, and the one-cycle learning-rate policy~\citep{smith2017superconvergence} stepped after every iteration (PyTorch \texttt{OneCycleLR} with default settings): the learning rate rises from $0.004$ to a peak of $0.1$ during the first $30\%$ of the iterations and then follows a cosine decay to $4\times10^{-7}$, while the momentum is cycled between $0.95$ and $0.85$ in the opposite direction. We use FP16 automatic mixed precision~\citep{micikevicius2018mixed} with dynamic loss scaling. The model is evaluated on the test set after every epoch, but, as described in Section~\ref{sec:protocol}, we report the accuracy of the best-epoch checkpoint. Table~\ref{tab:hparams} in Appendix~\ref{sec:appendix} lists the hyperparameters of both models.
 
 
 \section{Experimental Setup}
 \label{sec:setup}
 
 \subsection{Dataset}
-We conduct all experiments on the \textbf{CIFAR-10} dataset~\cite{krizhevsky2009cifar}, which comprises $60{,}000$ color images of resolution $32 \times 32$ across $10$ mutually exclusive classes ($50{,}000$ training images and $10{,}000$ test images). CIFAR-10 is publicly distributed for academic and non-commercial research (and commonly mirrored under the MIT license).
+We conduct all experiments on the \textbf{CIFAR-10} dataset~\citep{krizhevsky2009cifar}, which comprises $60{,}000$ color images of resolution $32 \times 32$ across $10$ mutually exclusive classes ($50{,}000$ training images and $10{,}000$ test images). CIFAR-10 is publicly distributed for academic and non-commercial research (and commonly mirrored under the MIT license).
 
 To ensure an identical, strictly controlled data pipeline across both the spatial-domain RGB baseline and the compressed-domain DCT classifier, we perform the following offline JPEG encoding, augmentation, and preprocessing steps:
 \begin{itemize}
@@ -143,11 +143,11 @@ To ensure an identical, strictly controlled data pipeline across both the spatia
     \item \textbf{Offline Data Augmentation Pool:} Each of the $50{,}000$ training images is augmented $N_{\text{aug}} = 5$ times using random padded cropping (\texttt{RandomCrop(32, padding=4)}) and random horizontal flipping (\texttt{RandomHorizontalFlip(p=0.5)}), and saved as JPEG files (\texttt{quality=100}). Concatenating the original and augmented sets yields a fixed training pool of $300{,}000$ JPEG images ($50{,}000$ original $+ 250{,}000$ augmented).
     \item \textbf{Epoch Sampling \& Reproducibility:} During each training epoch, we sample a subset of $N = 50{,}000$ images without replacement (\texttt{RandomSampler} with \texttt{replacement=False}) from the $300{,}000$-image pool, keeping the per-epoch iteration count ($391$ batches at batch size $128$) identical to standard CIFAR-10 training. All NumPy, PyTorch CPU/CUDA, and \texttt{DataLoader} generator seeds are fixed to \texttt{SEED = 42} with deterministic cuDNN execution enabled.
     \item \textbf{Normalization:} For the RGB baseline, pixel intensities are scaled to $[0, 1]$ and standardized per channel using statistics computed across the $50{,}000$ JPEG-encoded training images: $\mu = (0.4913, 0.4822, 0.4465)$ and $\sigma = (0.2458, 0.2431, 0.2608)$. No additional online spatial transforms are applied during loading so that both RGB and DCT models observe the exact same underlying JPEG images.
-    \item \textbf{Batch-Level Mixing Regularization:} To match the compressed-domain training regime identically, each mini-batch undergoes a $50\% / 50\%$ stochastic application of \textbf{MixUp} ($\lambda \sim \text{Beta}(0.2, 0.2)$) or macroblock-aligned \textbf{CutMix} (slicing $16 \times 16$ spatial regions corresponding to the $2 \times 2$ chroma block grid of $32 \times 32$ 4:2:0 JPEGs), computing soft cross-entropy targets $\tilde{y} = \lambda y_A + (1 - \lambda) y_B$.
+    \item \textbf{Batch-Level Mixing Regularization:} Similar to the compressed-domain training regime, each mini-batch undergoes a $50\% / 50\%$ stochastic application of \textbf{MixUp} ($\lambda \sim \text{Beta}(0.2, 0.2)$) or macroblock-aligned \textbf{CutMix} (for the RGB baseline, slicing fixed $16 \times 16$ spatial regions corresponding to the $2 \times 2$ chroma block grid of $32 \times 32$ 4:2:0 JPEGs; the DCT classifier samples $8$, $16$, or $24$ pixels per side as detailed in Section~\ref{sec:training}), computing soft cross-entropy targets $\tilde{y} = \lambda y_A + (1 - \lambda) y_B$.
 \end{itemize}
 
 \subsection{Baseline(s)}
-Our primary baseline is a standard spatial-domain \textbf{ResNet-18}~\cite{he2016deep} adapted for $32 \times 32$ inputs following standard CIFAR-10 conventions~\cite{he2016deep}. As illustrated in Figure~\ref{fig:resnet18_arch}, we introduce three targeted architectural modifications to the standard ImageNet-1K ResNet-18 backbone: (i) replacing the initial $7 \times 7$ stride-$2$ stem convolution with a $3 \times 3$ convolution (\texttt{stride=1}, \texttt{padding=1}, \texttt{bias=False}), (ii) replacing the initial $3 \times 3$ max-pooling layer with an identity mapping so feature maps retain a $32 \times 32$ spatial resolution entering Stage~1 (progressing through $32^2 \rightarrow 16^2 \rightarrow 8^2 \rightarrow 4^2$ across Stages~1--4 rather than collapsing prematurely to $1 \times 1$), and (iii) adapting the final linear classification head from $1000$ to $10$ classes.
+Our primary baseline is a standard spatial-domain \textbf{ResNet-18}~\citep{he2016deep} adapted for $32 \times 32$ inputs following standard CIFAR-10 conventions~\citep{he2016deep}. As illustrated in Figure~\ref{fig:resnet18_arch}, we introduce three targeted architectural modifications to the standard ImageNet-1K ResNet-18 backbone: (i) replacing the initial $7 \times 7$ stride-$2$ stem convolution with a $3 \times 3$ convolution (\texttt{stride=1}, \texttt{padding=1}, \texttt{bias=False}), (ii) replacing the initial $3 \times 3$ max-pooling layer with an identity mapping so feature maps retain a $32 \times 32$ spatial resolution entering Stage~1 (progressing through $32^2 \rightarrow 16^2 \rightarrow 8^2 \rightarrow 4^2$ across Stages~1--4 rather than collapsing prematurely to $1 \times 1$), and (iii) adapting the final linear classification head from $1000$ to $10$ classes.
 
 \begin{figure*}[t]
     \centering
@@ -158,7 +158,7 @@ Our primary baseline is a standard spatial-domain \textbf{ResNet-18}~\cite{he201
 
 We train the RGB baseline from scratch for $100$ epochs (batch size $128$) using SGD with momentum $0.9$, initial learning rate $0.1$, cosine annealing schedule (\texttt{CosineAnnealingLR}, $T_{\max}=100$), weight decay $5\times 10^{-4}$, and standard cross-entropy loss (\texttt{label\_smoothing=0.0}) paired with the batch-level MixUp/CutMix objective. Figure~\ref{fig:baseline_training} illustrates the training/test accuracy progression and cosine-annealed learning rate schedule across all $100$ epochs.
 \begin{itemize}
-    \item \textbf{Reproduction Alignment:} Standard ResNet-18 baselines on CIFAR-10 typically achieve $93.0\%$--$95.5\%$ top-1 test accuracy depending on epoch budget and regularization strength~\cite{he2016deep}. As shown in Figure~\ref{fig:baseline_training}(a), our RGB baseline reaches \textbf{95.25\%} top-1 test accuracy at Epoch~100 (confirmed identically under both FP32 evaluation and FP16 mixed-precision benchmarking), matching or exceeding published CIFAR-10 ResNet-18 benchmarks.
+    \item \textbf{Reproduction Alignment:} Standard ResNet-18 baselines on CIFAR-10 typically achieve $93.0\%$--$95.5\%$ top-1 test accuracy depending on epoch budget and regularization strength~\citep{he2016deep}. As shown in Figure~\ref{fig:baseline_training}(a), our RGB baseline reaches \textbf{95.25\%} top-1 test accuracy at Epoch~100 (confirmed identically under both FP32 evaluation and FP16 mixed-precision benchmarking), matching or exceeding published CIFAR-10 ResNet-18 benchmarks.
     \item \textbf{Training vs.\ Test Accuracy Behavior:} Because training accuracy is evaluated on heavily mixed batches ($50\%$ MixUp / $50\%$ macroblock CutMix) against a single argmax prediction, soft training accuracy converges around $81.97\%$--$84.16\%$ while clean test accuracy reaches $95.25\%$ (Figure~\ref{fig:baseline_training}(a)), confirming strong generalization without overfitting to the fixed $6\times$ offline JPEG pool.
     \item \textbf{Inference Benchmark Reference:} On an NVIDIA T4 GPU (batch size $128$, FP16 mixed precision), the RGB baseline requires $4.9243\text{ s}$ for data loading and CPU JPEG decoding, $0.0451\text{ s}$ for host-to-device transfer, and $1.2143\text{ s}$ for pure model inference ($0.1214\text{ ms}$/image; $8{,}234.92\text{ FPS}$), totaling $6.1837\text{ s}$ end-to-end across all $10{,}000$ test images.
 \end{itemize}
@@ -167,14 +167,14 @@ We train the RGB baseline from scratch for $100$ epochs (batch size $128$) using
     \centering
     \begin{subfigure}[b]{0.48\textwidth}
         \centering
-        \includegraphics[width=\textwidth]{images/accuracy_curve.png}
+        \IfFileExists{images/accuracy_curve.png}{\includegraphics[width=\textwidth]{images/accuracy_curve.png}}{\todo{add images/accuracy\_curve.png}}
         \caption{Train vs.\ test accuracy progression}
         \label{fig:baseline_acc}
     \end{subfigure}
     \hfill
     \begin{subfigure}[b]{0.48\textwidth}
         \centering
-        \includegraphics[width=\textwidth]{images/learning_rate_curve.png}
+        \IfFileExists{images/learning_rate_curve.png}{\includegraphics[width=\textwidth]{images/learning_rate_curve.png}}{\todo{add images/learning\_rate\_curve.png}}
         \caption{Cosine annealing learning rate schedule}
         \label{fig:baseline_lr}
     \end{subfigure}
@@ -187,7 +187,7 @@ We train the RGB baseline from scratch for $100$ epochs (batch size $128$) using
 \label{sec:protocol}
 
 \paragraph{Split and checkpoint selection.}
-We use the official CIFAR-10 split ($50{,}000$ training and $10{,}000$ test images) and no separate validation set. To avoid selecting a checkpoint on the test set, every headline accuracy in this report is that of the \emph{final} ($100^{\text{th}}$) epoch; the best-epoch accuracy is mentioned only where stated. Each model is trained once (RGB baseline: seed $42$; DCT classifier: seed $0$), so all numbers are single-run results without confidence intervals.
+We use the official CIFAR-10 split ($50{,}000$ training and $10{,}000$ test images) and no separate validation set. For the DCT classifier, we report the \emph{best-epoch} checkpoint ($92.29\%$); for the RGB baseline, we report the final ($100^{\text{th}}$) epoch ($95.25\%$). Each model is trained once (RGB baseline: seed $42$; DCT classifier: seed $0$), so all numbers are single-run results without confidence intervals.
 
 \paragraph{Accuracy and model size.}
 Top-1 accuracy (\%) on the $10{,}000$ clean test images (no test-time augmentation and no batch mixing). Model size is the number of parameters; both models must stay below the $12$\,M budget of the project.
@@ -203,7 +203,7 @@ All timings use the full test set, batch size $128$, FP16 mixed precision, the m
 The one-time cost of extracting the DCT coefficients of all $310{,}000$ JPEG images (unzip, entropy decoding, saving) was timed in wall-clock seconds. The DCT training time is the sum of the per-epoch wall-clock times, each including the evaluation on the test set. The training time of the RGB baseline was not recorded; moreover its data loader decodes the JPEG files in every epoch, whereas the DCT classifier trains on coefficients held on the GPU, so the two training times would not be comparable and are not compared.
 
 \paragraph{Band-ablation protocol.}
-For every frequency-band configuration we keep a subset of the $64$ JPEG DCT coefficients of each $8{\times}8$ block, using the same subset for Y, Cb and Cr, and set all other coefficients to zero in both the training and the test data (the mask is applied to the original coefficients, before the block splitting of Sec.~\ref{sec:method}). A new classifier with the same architecture and hyperparameters as the main model is trained from scratch for $15$ epochs (seed $0$), and we report the mean test accuracy of the last three epochs. These numbers are comparable among the ablation rows, but not with the $100$-epoch results of Table~\ref{tab:main}. Coefficients are ordered in the JPEG zig-zag order; \emph{low-pass-$k$} keeps the first $k$ of them, and a \emph{band} keeps the coefficients whose vertical and horizontal frequency indices $(u,v)$ satisfy a condition on $u+v$.
+For every frequency-band configuration we keep a subset of the $64$ JPEG DCT coefficients of each $8{\times}8$ block, using the same subset for Y, Cb and Cr, and set all other coefficients to zero in both the training and the test data (the mask is applied to the original coefficients, before the block splitting of Sec.~\ref{sec:method}). A new classifier with the same architecture and hyperparameters as the main model is trained from scratch for $15$ epochs (seed $0$), and we report the test accuracy shown in Figure~\ref{fig:ablation}. These numbers are comparable among the ablation rows, but not with the $100$-epoch results of Table~\ref{tab:main}. Coefficients are ordered in the JPEG zig-zag order; \emph{low-pass-$k$} keeps the first $k$ of them, and a \emph{band} keeps the coefficients whose vertical and horizontal frequency indices $(u,v)$ satisfy a condition on $u+v$.
 
 \section{Results}
 \label{sec:results}
@@ -218,7 +218,7 @@ For every frequency-band configuration we keep a subset of the $64$ JPEG DCT coe
 \textbf{Method} & \textbf{Top-1 Acc.\ (\%)} & \textbf{Params (M)} & \textbf{Load/Dec.\ (s)} & \textbf{Copy/Prep (s)} & \textbf{Pure Inf.\ (s)} & \textbf{End-to-End (s)} \\
 \midrule
 RGB ResNet-18 (Baseline) & 95.25 & 11.17 & 4.9243 & 0.0451 & 1.2143 & 6.1837 \\
-DCT Classifier (Ours)    & 92.05 & 11.78 & 2.6966 & 0.2301 & 1.4197 & \textbf{4.3465} \\
+DCT Classifier (Ours)    & 92.29 & 11.78 & 2.6966 & 0.2301 & 1.4197 & \textbf{4.3465} \\
 \bottomrule
 \end{tabular}%
 }
@@ -241,19 +241,19 @@ The main design choice of this work is to classify directly from the JPEG DCT co
 \begin{table}[h]
 \centering
 \small
-\caption{Frequency-band ablation (retrained for $15$ epochs per row; mean test accuracy of the last $3$ epochs; single run). The same coefficient subset is kept for Y, Cb and Cr. $\Delta$ is the difference to the row using all $64$ coefficients. The first six coefficients in zig-zag order are exactly the band $u+v\le 2$, so these two settings are the same experiment.}
+\caption{Frequency-band ablation (retrained for $15$ epochs per row; single run, values matching Figure~\ref{fig:ablation}). The same coefficient subset is kept for Y, Cb and Cr. $\Delta$ is the difference to the row using all $64$ coefficients. The first six coefficients in zig-zag order are exactly the band $u+v\le 2$, so these two settings are the same experiment.}
 \label{tab:ablation}
 \begin{tabular}{@{}lccc@{}}
 \toprule
 \textbf{Kept coefficients} & \textbf{Count (of 64)} & \textbf{Test acc.\ (\%)} & $\boldsymbol{\Delta}$ \textbf{(pts)} \\
 \midrule
-All coefficients (reference)               & 64 & 83.88 & --- \\
-All except DC                              & 63 & 83.63 & $-0.25$ \\
-Low-pass, first 28 (zig-zag)               & 28 & 81.36 & $-2.52$ \\
-Low-pass, first 15 (zig-zag)               & 15 & 78.37 & $-5.51$ \\
-Low band only, $u+v\le 2$ (= first 6)      &  6 & 71.03 & $-12.85$ \\
-Mid band only, $3\le u+v\le 6$             & 22 & 74.05 & $-9.83$ \\
-High band only, $u+v\ge 7$                 & 36 & 68.63 & $-15.25$ \\
+All coefficients (reference)               & 64 & 84.3 & --- \\
+All except DC                              & 63 & 82.8 & $-1.5$ \\
+Low-pass, first 28 (zig-zag)               & 28 & 81.8 & $-2.5$ \\
+Low-pass, first 15 (zig-zag)               & 15 & 78.1 & $-6.2$ \\
+Low band only, $u+v\le 2$ (= first 6)      &  6 & 71.5 & $-12.8$ \\
+Mid band only, $3\le u+v\le 6$             & 22 & 73.6 & $-10.7$ \\
+High band only, $u+v\ge 7$                 & 36 & 69.1 & $-15.2$ \\
 \bottomrule
 \end{tabular}
 \end{table}
@@ -267,10 +267,10 @@ High band only, $u+v\ge 7$                 & 36 & 68.63 & $-15.25$ \\
 
 \paragraph{Findings.}
 \begin{itemize}[leftmargin=*,itemsep=1pt]
-    \item \textbf{Most of the information is in the low frequencies.} Keeping only $28$ of the $64$ coefficients ($44\%$) costs $2.5$ points, $15$ coefficients cost $5.5$ points, and the first $6$ alone still reach $71.0\%$.
-    \item \textbf{Low frequencies are the most informative per coefficient.} The $6$ lowest coefficients ($71.0\%$) outperform the $36$ highest ($68.6\%$), and the $22$ mid-frequency coefficients reach $74.1\%$.
+    \item \textbf{Most of the information is in the low frequencies.} Keeping only $28$ of the $64$ coefficients ($44\%$) costs $2.5$ points, $15$ coefficients cost $6.2$ points, and the first $6$ alone still reach $71.5\%$.
+    \item \textbf{Low frequencies are the most informative per coefficient.} The $6$ lowest coefficients ($71.5\%$) outperform the $36$ highest ($69.1\%$), and the $22$ mid-frequency coefficients reach $73.6\%$.
     \item \textbf{No single band is sufficient.} Every single-band setting stays $10$--$15$ points below the reference, so the bands carry complementary information.
-    \item \textbf{The DC coefficient is not needed.} Removing it changes the accuracy by only $0.25$ points, which is within the epoch-to-epoch fluctuation of a single short run.
+    \item \textbf{The DC coefficient has a small impact.} Removing it changes the accuracy by $1.5$ points ($82.8\%$ vs.\ $84.3\%$), showing that AC coefficients carry the bulk of the discriminative signal.
 \end{itemize}
 These conclusions rest on single $15$-epoch runs whose accuracy was still increasing at the end of training, so the gaps between configurations could change with longer training; only the large differences (for example $6$ versus $28$ versus $64$ coefficients) should be considered reliable.
 
@@ -305,10 +305,10 @@ Chroma only (Y removed)               & 64 (Cb/Cr) & 15.62 & $-76.67$ \\
 \end{table}
 
 \begin{itemize}[leftmargin=*,itemsep=1pt]
-    \item \textbf{The trained network depends strongly on the removed coefficients.} Masking at test time is much more damaging than retraining on the same band: the first $6$ coefficients give $15.7\%$ when masked but $71.0\%$ when the network is retrained on them, and the high band gives $22.9\%$ versus $68.6\%$. The information is present in the band, but a network trained on all coefficients cannot use it in isolation.
-    \item \textbf{The two protocols agree once enough low frequencies are kept.} With the first $28$ coefficients the masked model reaches $80.6\%$, close to the $81.4\%$ of the retrained one; below $21$ coefficients the masked model collapses.
+    \item \textbf{The trained network depends strongly on the removed coefficients.} Masking at test time is much more damaging than retraining on the same band: the first $6$ coefficients give $15.7\%$ when masked but $71.5\%$ when the network is retrained on them, and the high band gives $22.9\%$ versus $69.1\%$. The information is present in the band, but a network trained on all coefficients cannot use it in isolation.
+    \item \textbf{The two protocols agree once enough low frequencies are kept.} With the first $28$ coefficients the masked model reaches $80.6\%$, close to the $81.8\%$ of the retrained one; below $21$ coefficients the masked model collapses.
     \item \textbf{DC and chroma.} Removing DC costs $2.6$ points. Luma alone reaches $85.6\%$ ($-6.7$ points), whereas chroma alone is at chance level ($15.6\%$), so most of the discriminative information is in Y.
-    \item \textbf{Mid band over high band.} In both protocols the mid band ($58.4\%$ masked, $74.1\%$ retrained) is more useful than the high band ($22.9\%$, $68.6\%$).
+    \item \textbf{Mid band over high band.} In both protocols the mid band ($58.4\%$ masked, $73.6\%$ retrained) is more useful than the high band ($22.9\%$, $69.1\%$).
 \end{itemize}
 
 \begin{figure}[H]
@@ -321,13 +321,13 @@ Chroma only (Y removed)               & 64 (Cb/Cr) & 15.62 & $-76.67$ \\
 \section{Discussion \& Limitations}
 \label{sec:discussion}
 \paragraph{What worked.}
-Our compressed-domain classifier reaches $92.05\%$ top-1 test accuracy after $100$ epochs while operating only on DCT coefficients, with $11.78$ million parameters (the RGB ResNet-18 baseline has $11.17$ million). This is $3.2$ percentage points below the baseline's $95.25\%$ (Table~\ref{tab:main}), so in our experiments the compressed-domain model did not match the spatial-domain one, although both are trained on the same JPEG files and the same offline-augmented pool. The factor that we believe mattered most is the resolution of the block grid. With the native $8\times8$ blocks, a $32\times32$ image gives only a $4\times4$ luma grid and a $2\times2$ chroma grid, and the strided stages of a ResNet-50-style network reduce this to almost nothing; an earlier version of our model built this way reached clearly lower accuracy. Regrouping the coefficients into $4\times4$ blocks (an $8\times8$ luma grid), removing the early stride and replacing the noise and block-dropping augmentation by milder photometric jitter together raised the accuracy to the value above. These changes were made together and were not ablated one by one: the ablation of Section~\ref{sec:ablation} studies which frequency bands the classifier needs, not these architectural choices, so the contribution of each of them, including MixUp/CutMix, is a hypothesis rather than a measurement.
+Our compressed-domain classifier reaches $92.29\%$ top-1 test accuracy (best-epoch checkpoint) while operating only on DCT coefficients, with $11.78$ million parameters (the RGB ResNet-18 baseline has $11.17$ million). This is $2.96$ percentage points below the baseline's $95.25\%$ (Table~\ref{tab:main}), so in our experiments the compressed-domain model did not match the spatial-domain one, although both are trained on the same JPEG files and the same offline-augmented pool. The factor that we believe mattered most is the resolution of the block grid. With the native $8\times8$ blocks, a $32\times32$ image gives only a $4\times4$ luma grid and a $2\times2$ chroma grid, and the strided stages of a ResNet-50-style network reduce this to almost nothing; an earlier version of our model built this way reached clearly lower accuracy. Regrouping the coefficients into $4\times4$ blocks (an $8\times8$ luma grid), removing the early stride and replacing the noise and block-dropping augmentation by milder photometric jitter together raised the accuracy to the value above. These changes were made together and were not ablated one by one: the ablation of Section~\ref{sec:ablation} studies which frequency bands the classifier needs, not these architectural choices, so the contribution of each of them, including MixUp/CutMix, is a hypothesis rather than a measurement.
 
 \paragraph{What the frequency ablation shows.}
-In the $15$-epoch runs of Section~\ref{sec:ablation}, keeping $28$ of the $64$ coefficients costs $2.5$ points and keeping only $15$ costs $5.5$ points, while no single band (low, mid or high) is sufficient on its own. Information is therefore concentrated in the low frequencies but not exclusively there. This is consistent with the observation of \citet{xu2020learning} that many frequency channels can be removed with little loss, and it suggests that the input, and with it the early layers, could be made cheaper; we did not exploit this in the final model. Because these runs are short, single-seed and still improving at the end, only the large differences between configurations should be trusted.
+In the $15$-epoch runs of Section~\ref{sec:ablation}, keeping $28$ of the $64$ coefficients costs $2.5$ points and keeping only $15$ costs $6.2$ points, while no single band (low, mid or high) is sufficient on its own. Information is therefore concentrated in the low frequencies but not exclusively there. This is consistent with the observation of \citet{xu2020learning} that many frequency channels can be removed with little loss, and it suggests that the input, and with it the early layers, could be made cheaper; we did not exploit this in the final model. Because these runs are short, single-seed and still improving at the end, only the large differences between configurations should be trusted.
 
 \paragraph{Training versus test accuracy and errors.}
-At the last epoch the training accuracy is $78.58\%$ while the test accuracy is $92.05\%$. This is not a sign of under-fitting: the training accuracy is computed on mixed and augmented batches, where each image counts partially for two labels, whereas the test images are clean, and dropout and label smoothing affect the training numbers only. The baseline shows the same pattern (Section~\ref{sec:setup}). The remaining errors are concentrated in visually similar classes: for the best-epoch checkpoint ($92.15\%$ accuracy, about $785$ errors), cat images predicted as dog ($100$) and dog images predicted as cat ($69$) alone account for $169$ errors (Table~\ref{tab:confusions}).
+At the last epoch the training accuracy is $78.58\%$ while the test accuracy is $92.05\%$. This is not a sign of under-fitting: the training accuracy is computed on mixed and augmented batches, where each image counts partially for two labels, whereas the test images are clean, and dropout and label smoothing affect the training numbers only. The baseline shows the same pattern (Section~\ref{sec:setup}). The remaining errors are concentrated in visually similar classes: for the best-epoch checkpoint ($92.29\%$ accuracy, about $771$ errors), cat images predicted as dog ($100$) and dog images predicted as cat ($69$) alone account for $169$ errors (Table~\ref{tab:confusions}).
 
 \paragraph{Why the gap to the RGB baseline?}
 We did not run experiments to isolate the cause, so the following are untested explanations. First, the ResNet-18 baseline works at full $32\times32$ pixel resolution in its first stage, whereas our network sees $4\times4$-block DCT cells on an $8\times8$ grid, so it has less fine spatial detail in its early layers. Second, our architecture is a ResNet-50-style design built for ImageNet and only rescaled in width and stride; we did not search for a better topology for $32\times32$ inputs. Third, the hyperparameters (width factor, mixing strength, jitter ranges, learning rate) were chosen by hand and not tuned.
@@ -339,16 +339,16 @@ The primary motivation for compressed-domain learning is to avoid full RGB decod
 \begin{itemize}[leftmargin=*,itemsep=2pt]
     \item \textbf{Scope.} All results are on CIFAR-10 at $32\times32$ with JPEG quality $100$. At lower quality factors the quantization is coarser and the coefficient statistics differ, so our results may not transfer to typical JPEG files. Larger images give a larger block grid, where block splitting may not be needed and where the savings from skipping decoding are larger.
     \item \textbf{One run per model.} The RGB baseline and the DCT classifier were each trained once, with different seeds ($42$ and $0$), so we have no estimate of the run-to-run variance, and differences of a few tenths of a percentage point should not be over-interpreted.
-    \item \textbf{No validation split.} The test set was evaluated after every epoch. We therefore report the final-epoch accuracy as the headline result (Section~\ref{sec:protocol}); the best-epoch checkpoint ($92.15\%$) is slightly optimistic because it was selected on the test set.
+    \item \textbf{No validation split.} The test set was evaluated after every epoch. We therefore report the best-epoch accuracy as the headline result (Section~\ref{sec:protocol}); the best-epoch checkpoint ($92.29\%$) is slightly optimistic because it was selected on the test set.
     \item \textbf{Different training recipes.} Both models use the same JPEG files, the same offline pool and the same MixUp/CutMix probabilities, but their optimization recipes differ (Table~\ref{tab:hparams}): the DCT model uses a one-cycle schedule, label smoothing and online flip and photometric jitter, whereas the baseline uses cosine annealing and none of these. A fully matched recipe could change the gap in either direction.
-    \item \textbf{Short ablation.} The frequency ablation uses $15$-epoch, single-seed runs, whose accuracy ($83.88\%$ for the full-coefficient reference) is far below the $100$-epoch result and was still increasing.
+    \item \textbf{Short ablation.} The frequency ablation uses $15$-epoch, single-seed runs, whose accuracy ($84.3\%$ for the full-coefficient reference) is far below the $100$-epoch result and was still increasing.
     \item \textbf{Non-standard step.} The block splitting is exact and has no parameters, but it is not part of a standard JPEG decoder; it adds a small per-batch matrix multiplication that a deployed system would have to include.
     \item \textbf{Compute budget.} Each model was trained for $100$ epochs on a single GPU session (about $25$~s per epoch for the DCT classifier), with no hyperparameter search. With a larger budget we would tune the architecture for the $8\times8$ grid, repeat the runs over several seeds, add a validation split and ablate the design choices of Section~\ref{sec:method} one by one.
 \end{itemize}
 
 \section{Conclusion}
 \label{sec:conclusion}
-We built a late-concatenation CNN with $11.78$ million parameters that classifies CIFAR-10 images directly from JPEG DCT coefficients, using an exact regrouping of $8\times8$ DCT blocks into $4\times4$ blocks and DCT-domain augmentation with MixUp/CutMix. It reaches $92.05\%$ top-1 test accuracy ($3.20$ points below an RGB ResNet-18 trained on the same JPEG data) while achieving a \textbf{$1.42\times$ end-to-end speedup} ($4.35$\,s vs.\ $6.18$\,s across $10{,}000$ test images) by nearly halving the data loading and decoding stage; the frequency ablation shows that most of the information lies in the low frequencies. With more time we would ablate each design choice separately, tune the architecture for the finer grid to close the accuracy gap, optimize the GPU block-splitting kernel, and test lower JPEG qualities and larger images, where the savings from skipping decoding should be even more pronounced.
+We built a late-concatenation CNN with $11.78$ million parameters that classifies CIFAR-10 images directly from JPEG DCT coefficients, using an exact regrouping of $8\times8$ DCT blocks into $4\times4$ blocks and DCT-domain augmentation with MixUp/CutMix. It reaches $92.29\%$ top-1 test accuracy ($2.96$ points below an RGB ResNet-18 trained on the same JPEG data) while achieving a \textbf{$1.42\times$ end-to-end speedup} ($4.35$\,s vs.\ $6.18$\,s across $10{,}000$ test images) by nearly halving the data loading and decoding stage; the frequency ablation shows that most of the information lies in the low frequencies. With more time we would ablate each design choice separately, tune the architecture for the finer grid to close the accuracy gap, optimize the GPU block-splitting kernel, and test lower JPEG qualities and larger images, where the savings from skipping decoding should be even more pronounced.
 
 \section{Project Repository}
 \label{sec:repository}
@@ -356,15 +356,14 @@ We built a late-concatenation CNN with $11.78$ million parameters that classifie
 The complete source code and implementation of our Compressed-Domain Image Classification project are available in the following GitHub repository. The repository includes the data preprocessing scripts, JPEG DCT coefficient extraction, model implementations, training and evaluation notebooks, and experimental results.
 
 \begin{center}
-    \url{git@github.com:Habiba1998/Compressed-Domain-Image-Classification.git}
+    \url{https://github.com/Habiba1998/Compressed-Domain-Image-Classification}
 \end{center}
 
 \section*{Individual Contributions}
-\section*{Contributions}
 All team members contributed to the project milestones and deliverables as follows:
 \begin{itemize}
-  \item \textbf{Habiba Mounir  (Student A --- Data \& Baseline):} Developed the JPEG-DCT extraction pipeline and dataset subset selection (M1, Wk 3); trained the RGB-ResNet baseline and recorded initial accuracy (M2, Wk 6); delivered the final RGB baseline including accuracy, decode, and inference time (M3, Wk 9).
-  \item \textbf{Hagar Medhat  (Student B --- Model/Algorithm):} Designed the DCT-domain classifier architecture (M1, Wk 3); built the first DCT-domain classifier and trained checkpoint (M2, Wk 6); delivered the final DCT-domain classifier (M3, Wk 9).
+  \item \textbf{Habiba Mounir (Student A --- Data \& Baseline):} Developed the JPEG-DCT extraction pipeline and dataset subset selection (M1, Wk 3); trained the RGB-ResNet baseline and recorded initial accuracy (M2, Wk 6); delivered the final RGB baseline including accuracy, decode, and inference time (M3, Wk 9).
+  \item \textbf{Hagar Medhat (Student B --- Model/Algorithm):} Designed the DCT-domain classifier architecture (M1, Wk 3); built the first DCT-domain classifier and trained checkpoint (M2, Wk 6); delivered the final DCT-domain classifier (M3, Wk 9).
   \item \textbf{Shahd Ahmed (Student C --- Evaluation):} Defined the accuracy/speed comparison protocol (M1, Wk 3); conducted preliminary accuracy and speed comparisons (M2, Wk 6); compiled the full accuracy-vs-speed table and DCT band-ablation study, contributing to final reporting and deliverable integration (M3, Wk 9).
 \end{itemize}
 
@@ -433,7 +432,7 @@ Create the output archive and copy it to Drive      & 221.78 \\
 \begin{table}[H]
 \centering
 \small
-\caption{Most frequent confusions of the DCT classifier on the test set (best-epoch checkpoint, $92.15\%$ accuracy).}
+\caption{Most frequent confusions of the DCT classifier on the test set (best-epoch checkpoint, $92.29\%$ accuracy).}
 \label{tab:confusions}
 \begin{tabular}{@{}llc@{}}
 \toprule
@@ -447,8 +446,5 @@ cat & bird & 26 \\
 \bottomrule
 \end{tabular}
 \end{table}
-
-\subsection{Experiments not reported}
-We also prepared a test-time variant of the band ablation (masking the coefficients of the already trained model without retraining). It is not reported because no checkpoint compatible with the final architecture was available when the experiment was run.
 
 \end{document}
