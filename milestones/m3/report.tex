@@ -163,24 +163,24 @@ We train the RGB baseline from scratch for $100$ epochs (batch size $128$) using
     \item \textbf{Inference Benchmark Reference:} On an NVIDIA T4 GPU (batch size $128$, FP16 mixed precision), the RGB baseline requires $4.9243\text{ s}$ for data loading and CPU JPEG decoding, $0.0451\text{ s}$ for host-to-device transfer, and $1.2143\text{ s}$ for pure model inference ($0.1214\text{ ms}$/image; $8{,}234.92\text{ FPS}$), totaling $6.1837\text{ s}$ end-to-end across all $10{,}000$ test images.
 \end{itemize}
 
-\begin{figure*}[H]
+\begin{figure}[H]
     \centering
     \begin{subfigure}[b]{0.48\textwidth}
         \centering
-        \IfFileExists{images/accuracy_curve.png}{\includegraphics[width=\textwidth]{images/accuracy_curve.png}}{\todo{add images/accuracy\_curve.png}}
+        \includegraphics[width=\textwidth]{images/accuracy_curve.png}
         \caption{Train vs.\ test accuracy progression}
         \label{fig:baseline_acc}
     \end{subfigure}
     \hfill
     \begin{subfigure}[b]{0.48\textwidth}
         \centering
-        \IfFileExists{images/learning_rate_curve.png}{\includegraphics[width=\textwidth]{images/learning_rate_curve.png}}{\todo{add images/learning\_rate\_curve.png}}
+        \includegraphics[width=\textwidth]{images/learning_rate_curve.png}
         \caption{Cosine annealing learning rate schedule}
         \label{fig:baseline_lr}
     \end{subfigure}
     \caption{Training dynamics of the modified CIFAR-10 ResNet-18 RGB baseline over $100$ epochs: (a) training accuracy under $50\%/50\%$ MixUp/CutMix regularization versus clean test accuracy reaching $95.25\%$, and (b) cosine-annealed learning rate decaying from $0.1$ to $0.0$ ($T_{\max}=100$).}
     \label{fig:baseline_training}
-\end{figure*}
+\end{figure}
 
 
 \subsection{Metrics \& Protocol}
