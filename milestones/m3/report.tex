@@ -307,7 +307,7 @@ Chroma only (Y removed)               & 64 (Cb/Cr) & 15.62 & $-76.67$ \\
 \begin{itemize}[leftmargin=*,itemsep=1pt]
     \item \textbf{The trained network depends strongly on the removed coefficients.} Masking at test time is much more damaging than retraining on the same band: the first $6$ coefficients give $15.7\%$ when masked but $71.5\%$ when the network is retrained on them, and the high band gives $22.9\%$ versus $69.1\%$. The information is present in the band, but a network trained on all coefficients cannot use it in isolation.
     \item \textbf{The two protocols agree once enough low frequencies are kept.} With the first $28$ coefficients the masked model reaches $80.6\%$, close to the $81.8\%$ of the retrained one; below $21$ coefficients the masked model collapses.
-    \item \textbf{DC and chroma.} Removing DC costs $2.6$ points. Luma alone reaches $85.6\%$ ($-6.7$ points), whereas chroma alone is at chance level ($15.6\%$), so most of the discriminative information is in Y.
+    \item \textbf{DC and chroma.} Removing DC costs $2.6$ points. Luma alone reaches $85.6\%$ ($-6.7$ points), whereas chroma alone is at chance level close to ($10\%$), so most of the discriminative information is in Y.
     \item \textbf{Mid band over high band.} In both protocols the mid band ($58.4\%$ masked, $73.6\%$ retrained) is more useful than the high band ($22.9\%$, $69.1\%$).
 \end{itemize}
 
