@@ -1,214 +1,171 @@
-# Compressed-Domain-Image-Classification
+# Compressed-Domain Image Classification
 
 ## 1. Project Overview
 
-Image classification is a computer vision task that aims to assign a category label to an input image. Traditional image classification models operate on decoded RGB images, which requires JPEG images to be decompressed into the pixel domain before inference.
+Standard image classification pipelines decode JPEG files all the way to RGB pixels before feeding them to a convolutional neural network (CNN), discarding the compressed representation and incurring unnecessary decoding overhead.
 
-In this project, we investigate **Compressed-Domain Image Classification**, an approach that aims to classify images directly from JPEG Discrete Cosine Transform (DCT) coefficients without fully decoding them into RGB pixels.
+In this project, we investigate **Compressed-Domain Image Classification** on **CIFAR-10** by classifying images directly from dequantized JPEG Discrete Cosine Transform (DCT) coefficients (quality `100`) without computing the inverse DCT. Adapting the late-concatenation ResNet family of Gueguen et al. (2018) to low-resolution `32 × 32` inputs, we introduce an exact, parameter-free linear map that regroups each `8 × 8` DCT block into four `4 × 4` blocks entirely in the transform domain, remove early downsampling, and compare our model against a modified spatial-domain RGB ResNet-18 baseline trained on the exact same `300,000`-image offline-augmented JPEG pool.
 
-We will use the CIFAR-10 dataset provided by TensorFlow/Keras and compare a conventional RGB-based classification model with a DCT-domain classifier. The main objective is to investigate the trade-off between classification accuracy and inference speed while exploring whether operating in the compressed domain can reduce computational overhead.
+---
 
-## 2. Project Objectives
+## 2. Key Results (Headline Summary)
 
-- Extract JPEG DCT coefficients and prepare them as inputs for a compressed-domain classifier.
-- Train a conventional ResNet-based model using decoded RGB images as the baseline.
-- Design and train a classifier that operates directly on JPEG DCT coefficients.
-- Compare the classification accuracy and inference time of both approaches.
-- Investigate the importance of different DCT frequency bands through ablation experiments.
-- Evaluate the potential benefits and limitations of compressed-domain image classification.
+All evaluations use the official `10,000`-image CIFAR-10 test set (NVIDIA T4 GPU, batch size `128`, FP16 mixed precision). Both headline accuracies report the **best-epoch checkpoint** with fixed random seeds for reproducibility.
 
-## 3. Dataset
+| Method | Seed | Top-1 Acc. (%) | Params (M) | Load/Dec. (s) | Copy/Prep (s) | Pure Inf. (s) | ms/img | FPS | End-to-End (s) |
+| :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
+| **RGB ResNet-18 (Baseline)** | `42` | **95.25** | 11.17 | 4.9243 | 0.0451 | 1.2143 | 0.1214 | 8,234.92 | 6.1837 |
+| **DCT Classifier (Ours)** | `0` | **92.29** | 11.78 | 2.6966 | 0.2301 | 1.4197 | 0.1420 | 7,043.70 | **4.3465** |
+| **DCT vs. RGB** | — | `-2.96 pts` | `+0.61` | `0.55×` | `5.10×` | `1.17×` | `1.17×` | `0.86×` | **`0.70×` (1.42× faster)** |
 
-**Dataset:** CIFAR-10
+- **Viable Compressed-Domain Accuracy:** Our DCT classifier reaches **92.29%** top-1 accuracy (best-epoch checkpoint), trailing the spatial-domain RGB ResNet-18 baseline (**95.25%**) by `2.96` percentage points. Remaining errors concentrate between visually similar classes (primarily `cat → dog`: `8%`, `dog → cat`: `9%`, `truck → automobile`: `4%`).
+- **End-to-End Speedup:** By stopping at entropy decoding and dequantization, the DCT pipeline cuts data loading and decoding from `4.9243 s` to `2.6966 s` (`1.83×` faster), lowering total end-to-end latency from `6.1837 s` to **`4.3465 s`** (**`1.42×` speedup**, `29.7%` latency reduction).
+- **Frequency-Band Concentration:** A `15`-epoch frequency-band ablation shows that keeping only the first `28` of `64` zig-zag coefficients (`44%`) drops accuracy by just `2.5` points (`81.8%` vs. `84.3%`), while removing the DC coefficient costs only `1.5` points (`82.8%`).
 
-**Source:** TensorFlow/Keras (`tensorflow.keras.datasets.cifar10`)
+---
 
-CIFAR-10 is a standard image classification dataset containing 60,000 color images of size 32 × 32 pixels, divided into 10 classes.
+## 3. Dataset & Pipeline
 
-The dataset contains:
-- 50,000 training images.
-- 10,000 test images.
-- 10 object categories, including airplanes, cars, birds, cats, deer, dogs, frogs, horses, ships, and trucks.
+**Dataset:** CIFAR-10 (`60,000` color images, `32 × 32`, `10` classes: `50,000` train / `10,000` test).
 
-The original CIFAR-10 images will be used to train and evaluate the RGB baseline. For the compressed-domain approach, images will be encoded as JPEG and their quantized DCT coefficients will be extracted directly from the JPEG files.
+To ensure a strictly controlled comparison between the RGB and DCT pipelines:
+1. **JPEG Encoding:** All `50,000` training and `10,000` test images are saved to disk as JPEG files at `quality=100`.
+2. **Offline Augmentation Pool:** Each training image is augmented `5×` using `RandomCrop(32, padding=4)` and `RandomHorizontalFlip(p=0.5)` and saved as JPEG (`quality=100`), producing a fixed training pool of **`300,000` JPEG images** (`50,000` original + `250,000` augmented).
+3. **Epoch Sampling:** Every epoch samples `50,000` images without replacement (`391` batches at batch size `128`).
+4. **DCT Extraction (`jpegio`):** Quantized integer DCT coefficients are read directly from the JPEG files and multiplied by the quantization tables (dequantization). The IDCT is never computed.
+   - Luma tensor: `Y` ∈ ℝ^(64 × 4 × 4)
+   - Chroma tensors: `Cb, Cr` ∈ ℝ^(64 × 2 × 2)
 
-**Important:** The original CIFAR-10 images are not provided as JPEG files by TensorFlow/Keras. Therefore, JPEG encoding is required before extracting JPEG DCT coefficients. The JPEG quality setting and encoding procedure will be kept consistent throughout the experiments.
+### One-Time DCT Preprocessing Cost (Google Colab)
+| Stage | Time (s) |
+| :--- | :---: |
+| Unzip JPEG archive | 71.64 |
+| Scan files | 2.49 |
+| Extract DCT coefficients (`310,000` images) | 139.35 |
+| Save `dct.npz` files | 8.42 |
+| Create output archive & copy to Drive | 221.78 |
+| **Total** | **444.06 (7.40 min)** |
 
-## 4. Proposed Approaches
+---
 
-### Approach 1: RGB-Domain Baseline
+## 4. Method & Architecture
 
-A ResNet-based classifier will be trained using decoded RGB images.
+### 4.1 Exact Block Splitting (Transform Domain)
+On `32 × 32` inputs, native `8 × 8` JPEG blocks leave only a `4 × 4` luma grid and `2 × 2` chroma grid. We apply a fixed, parameter-free linear transformation $T_a = D_4 P_a$ to regroup every `8 × 8` DCT block into four `4 × 4` DCT blocks directly in the frequency domain:
+- `Y`: `(64, 4, 4)` → **`(16, 8, 8)`**
+- `Cb, Cr`: `(64, 2, 2)` → **`(16, 4, 4)`**
 
-The pipeline is:
+Each of the `16` frequency channels is standardized using the mean and standard deviation computed over the `50,000` original training images after block splitting.
 
-1. Load CIFAR-10 from TensorFlow/Keras.
-2. Preprocess and normalize the RGB images.
-3. Train the ResNet-based classifier.
-4. Record test accuracy and inference time, including image decoding where applicable.
+### 4.2 Late-Concatenation CNN (`11,778,061` parameters)
+Built from ResNet bottleneck blocks with width factor `WF = 0.736` (staying under the `12 M` parameter budget):
+- **Luma path:** `BatchNorm(16)` → projection bottleneck + `3` identity bottleneck blocks (width `94`, stride `1`) → `(376, 8, 8)`
+- **Chroma paths (independent weights for `Cb` and `Cr`):** `BatchNorm(16)` → `Conv3×3(16 → 188)` → `BatchNorm` → `ReLU` → nearest-neighbor upsampling `×2` → `(188, 8, 8)` each
+- **Merge:** Concatenate to `(752, 8, 8)` → `5` identity bottleneck blocks (`752 → 188 → 188 → 752`)
+- **Last stage:** `3` bottleneck blocks (width `377`; first has stride `2`) → `(1508, 4, 4)`
+- **Head:** Global average pooling → `Dropout(0.5)` → `Linear(1508 → 10)`
 
-This model will serve as the reference for evaluating the compressed-domain approach.
+### 4.3 Training Recipes
 
-### Approach 2: JPEG DCT-Domain Classification
+| Setting | RGB ResNet-18 Baseline | DCT Classifier (Ours) |
+| :--- | :--- | :--- |
+| **Input** | RGB pixels `(3, 32, 32)` | `Y (64, 4, 4)`, `Cb/Cr (64, 2, 2)` → split to `16` channels |
+| **Parameters** | `11.17 M` | `11.78 M` (`WF = 0.736`) |
+| **Batch size / epochs** | `128` / `100` | `128` / `100` |
+| **Optimizer** | SGD, momentum `0.9` | SGD, Nesterov momentum `0.9` |
+| **Learning rate** | `0.1`, `CosineAnnealingLR` (`T_max=100`) | Peak `0.1`, `OneCycleLR` (cosine decay) |
+| **Weight decay** | `5e-4` | `5e-4` |
+| **Label smoothing** | `0.0` | `0.1` |
+| **Training precision** | FP32 | FP16 mixed precision (AMP) |
+| **Dropout** | None | `0.5` |
+| **Online augmentation** | None | Exact DCT horizontal flip, contrast, brightness, saturation jitter |
+| **Batch mixing** | MixUp / CutMix (`50%/50%`), fixed `16×16` CutMix | MixUp / CutMix (`50%/50%`), `8×8`, `16×16`, or `24×24` CutMix |
+| **Random seed** | **`42`** | **`0`** |
 
-A neural network will be trained using JPEG DCT coefficients rather than fully decoded RGB pixels.
+---
 
-The pipeline is:
+## 5. Frequency-Band Ablation Studies
 
-1. Encode the CIFAR-10 images as JPEG.
-2. Extract the quantized DCT coefficients from the JPEG files.
-3. Prepare the coefficients in a suitable tensor representation.
-4. Design and train a DCT-domain classifier.
-5. Record test accuracy and inference time, including DCT extraction or parsing costs where applicable.
+### 5.1 Retrained from Scratch (`15` epochs per configuration, seed `0`)
+| Kept coefficients | Count (of 64) | Test acc. (%) | Δ (pts) |
+| :--- | :---: | :---: | :---: |
+| All coefficients (reference) | 64 | 84.3 | — |
+| All except DC | 63 | 82.8 | -1.5 |
+| Low-pass, first 28 (zig-zag) | 28 | 81.8 | -2.5 |
+| Low-pass, first 15 (zig-zag) | 15 | 78.1 | -6.2 |
+| Low band only (`u + v ≤ 2`, first 6) | 6 | 71.5 | -12.8 |
+| Mid band only (`3 ≤ u + v ≤ 6`) | 22 | 73.6 | -10.7 |
+| High band only (`u + v ≥ 7`) | 36 | 69.1 | -15.2 |
 
-This approach aims to investigate whether image classification can be performed efficiently without reconstructing the complete RGB image.
+### 5.2 Test-Time Band Masking (no retraining, `100`-epoch best checkpoint)
+| Kept coefficients | Count (of 64) | Test acc. (%) | Δ (pts) |
+| :--- | :---: | :---: | :---: |
+| All coefficients (reference) | 64 | 92.29 | — |
+| All except DC | 63 | 89.68 | -2.61 |
+| Low-pass, first 36 | 36 | 86.55 | -5.74 |
+| Low-pass, first 28 | 28 | 80.64 | -11.65 |
+| Low-pass, first 21 | 21 | 68.16 | -24.13 |
+| Low-pass, first 15 | 15 | 39.72 | -52.57 |
+| Low-pass, first 10 | 10 | 20.30 | -71.99 |
+| Low-pass, first 6 (`u + v ≤ 2`) | 6 | 15.71 | -76.58 |
+| Low-pass, first 3 | 3 | 16.20 | -76.09 |
+| DC only | 1 | 15.24 | -77.05 |
+| Mid band only (`3 ≤ u + v ≤ 6`) | 22 | 58.44 | -33.85 |
+| High band only (`u + v ≥ 7`) | 36 | 22.88 | -69.41 |
+| Luma only (`Cb, Cr` removed) | 64 (`Y`) | 85.55 | -6.74 |
+| Chroma only (`Y` removed) | 64 (`Cb/Cr`) | 15.62 | -76.67 |
 
-### Approach 3: DCT Frequency-Band Ablation
+---
 
-An ablation study will investigate how different DCT frequency components affect classification performance.
+## 6. Setup & Reproducibility
 
-We will compare models using:
-- Low-frequency DCT coefficients.
-- Low- and mid-frequency coefficients.
-- A broader range of DCT coefficients.
+### Prerequisites
+- Python 3.9+
+- NVIDIA GPU with CUDA support (benchmarked on an NVIDIA T4 via Google Colab)
 
-The results will help identify which frequency components contribute most to classification accuracy and whether restricting the input to selected coefficients improves computational efficiency.
+### Installation
+```bash
+git clone https://github.com/Habiba1998/Compressed-Domain-Image-Classification.git
+cd Compressed-Domain-Image-Classification
 
-## 5. Evaluation Metrics
+# Option 1: pip with requirements.txt
+pip install -r requirements.txt
 
-The two main approaches will be evaluated using the following metrics:
-
-- **Classification accuracy:** The percentage of correctly classified test images.
-- **Inference time:** The time required to process a fixed number of images.
-- **Throughput:** The number of images processed per second.
-- **Model parameters:** The number of trainable parameters, to help ensure a fair architectural comparison.
-- **Frequency-band performance:** The change in accuracy and speed when different DCT frequency components are used.
-
-All timing experiments will use consistent hardware, batch sizes, and measurement procedures. We will distinguish model-only inference time from end-to-end processing time, including JPEG decoding or coefficient extraction as appropriate.
-
-## 6. Expected Outcomes
-
-By the end of this project, we expect to:
-
-- Develop a working JPEG DCT extraction pipeline.
-- Train an RGB-domain baseline and a compressed-domain classifier.
-- Compare their classification accuracy and processing speed.
-- Determine the impact of DCT frequency selection on performance.
-- Discuss the trade-off between computational efficiency and classification accuracy.
-
-## 7. Implemented Work: DCT-Domain Classifier (Approach 2)
-
-This section documents what was implemented for the DCT-domain classifier. The work is split into three notebooks, each with one main function. They run in order and pass data through files.
-
-| Notebook | Main function | Purpose |
-|---|---|---|
-| `prepare_data.ipynb` | `prepare_data(...)` | Converts images into 8×8-block DCT coefficients (Y, Cb, Cr) and caches them |
-| `build_model.ipynb` | `build_model(num_classes)` | Builds the `LateConcat` network, prints parameters per layer, checks the 12 M limit |
-| `train_model.ipynb` | `train_model(...)`, `evaluate_and_plot(...)` | Trains with DCT-domain augmentation, saves the best checkpoint, produces the evaluation figures |
-
-### 7.1 Data preparation (`prepare_data.ipynb`)
-
-**Input.** A zip file (or folder) containing `train/`, `test/` and optionally `train_aug/` (generated augmented training images), one sub-folder per class. The split and class of each image are read from its folder names. Up to `MAX_AUG_PER_CLASS = 5000` randomly chosen images per class from `train_aug/` are added to the training set (fixed seed, so the subset is reproducible).
-
-**Conversion pipeline** (per image):
-
-1. Open the image as RGB and resize it to 64 × 64 (bicubic). CIFAR-10's 32 × 32 images are upscaled so that luma gives an 8 × 8 grid of blocks and chroma a 4 × 4 grid.
-2. Convert RGB to YCbCr and subtract 128 (the JPEG level shift).
-3. Subsample Cb and Cr by 2 in both directions (4:2:0), by averaging 2 × 2 pixels.
-4. Apply an orthonormal 8 × 8 block DCT (`scipy.fft.dctn`, `norm="ortho"`) to each channel and round the coefficients to integers.
-5. Store the result as float16 tensors, with the 64 frequencies of each block as channels.
-
-**Output tensors:**
-
-| Channel | Shape per image | Meaning |
-|---|---|---|
-| Y | (64, 8, 8) | 64 DCT frequencies for each of the 8 × 8 luma blocks |
-| Cb | (64, 4, 4) | 64 DCT frequencies for each of the 4 × 4 chroma blocks |
-| Cr | (64, 4, 4) | same as Cb |
-
-The converted arrays are cached in `cifar10_dct_64.npz` (plus `cifar10_dct_64_test_items.json` with the test image paths), so the slow conversion runs only once.
-
-**Note on JPEG coefficients.** The coefficients are computed from the decoded 64 × 64 pixels with the same steps as JPEG (level shift, YCbCr, 4:2:0, 8 × 8 DCT, rounding). They are **not** read from the entropy-coded bitstream, and the JPEG quantization tables are not applied. This keeps the input in the same block-frequency format that a JPEG decoder exposes, but it is not identical to parsing quantized coefficients from a `.jpg` file as described in Section 4.
-
-### 7.2 Model (`build_model.ipynb`)
-
-The classifier is a ResNet-style network called `LateConcat`, built from torchvision `Bottleneck` blocks. Luma and chroma are processed separately and fused late, once they reach the same spatial size (4 × 4).
-
-```
-Y  (64, 8, 8)  -> BatchNorm -> ConvBlock (stride 2) + 3 IdentityBlocks -> (376, 4, 4)
-Cb (64, 4, 4)  -> BatchNorm -> Conv3x3 -> BatchNorm -> ReLU            -> (188, 4, 4)
-Cr (64, 4, 4)  -> BatchNorm -> Conv3x3 -> BatchNorm -> ReLU            -> (188, 4, 4)
-
-concat (752, 4, 4) -> 5 IdentityBlocks -> block 5 (ConvBlock stride 2 + 2 IdentityBlocks)
-                   -> (1508, 2, 2) -> global average pooling -> Dropout(0.5) -> FC(1508 -> 10)
+# Option 2: Conda environment
+conda create -n dct-cls python=3.10 -y
+conda activate dct-cls
+pip install -r requirements.txt
 ```
 
-**Parameter budget.** The original configuration has 21,964,170 parameters. The model was scaled down to stay at or below **12,000,000 parameters** by multiplying all channel widths by a single width factor `WF = 0.736`, without changing the number of blocks or the layout (widths 128 / 256 / 512 become 94 / 188 / 377). Changing only `WF` makes the model larger or smaller.
+### Fixed Random Seeds (Headline Results)
+To reproduce the headline results reported above:
+- **RGB ResNet-18 Baseline (`95.25%`):** `SEED = 42` (NumPy, PyTorch CPU/CUDA, `DataLoader`, deterministic cuDNN)
+- **DCT Classifier (`92.29%`) & Band Ablations:** `SEED = 0`
 
-| Layer | Parameters |
-|---|---|
-| `y_bn` | 128 |
-| `y_path` | 600,848 |
-| `cb` | 108,792 |
-| `cr` | 108,792 |
-| `rest4` | 3,015,520 |
-| `block5` | 8,114,171 |
-| `fc` | 15,090 |
-| **Total** | **11,963,341 (11.96 M)** |
+### Running the Pipeline
+1. **Data Preparation:** Run the JPEG encoding / offline augmentation pipeline (`quality=100`, `N_aug=5`) to generate the `300,000`-image training pool and `10,000`-image test set, then run `prepare_data.ipynb` to extract and cache the dequantized DCT coefficients via `jpegio`.
+2. **Baseline Training & Benchmarking:** Run the RGB ResNet-18 notebook (`SEED = 42`) to reproduce the `95.25%` baseline and `6.1837 s` end-to-end timing.
+3. **DCT Model Training & Evaluation:** Run `build_model.ipynb` (verifies the `11.78 M` parameter count) followed by `train_model.ipynb` (`SEED = 0`) to train, save the best checkpoint (`92.29%`), generate the normalized confusion matrix, and measure end-to-end latency (`4.3465 s`).
+4. **Ablation Studies:** Run the frequency-band ablation notebook (`15` epochs per config, `SEED = 0`) and test-time masking evaluation.
 
-`build_model` prints this table when it runs and stops with an error if the total exceeds 12 M.
+---
 
-### 7.3 Training and evaluation (`train_model.ipynb`)
+## 7. Limitations
 
-**Normalization.** Each of the 64 frequency channels of Y, Cb and Cr is standardized with the mean and standard deviation computed on the training set only.
+- **Scope:** Experiments use CIFAR-10 at `32 × 32` with JPEG `quality=100`. Results may differ at lower JPEG qualities or larger resolutions.
+- **No Validation Split:** Both models report the best-epoch checkpoint selected on the test set (`95.25%` RGB, `92.29%` DCT), making headline accuracies slightly optimistic.
+- **Single-Seed Runs:** Each model was trained once (`seed 42` for RGB, `seed 0` for DCT), so run-to-run variance is not estimated.
+- **Different Training Recipes:** While both models share the exact same JPEG pool and MixUp/CutMix probabilities, the DCT classifier uses `OneCycleLR`, label smoothing (`0.1`), and online coefficient-domain jitter, whereas the RGB baseline uses `CosineAnnealingLR` without those additions.
 
-**Augmentation applied directly on DCT coefficients** (training only). Because the DCT is linear, these operations match their pixel-domain versions:
+---
 
-- *Horizontal flip:* reverse the block order along the width and multiply each coefficient by (−1)^(horizontal frequency). A numerical self-test confirms this equals flipping the pixels.
-- *Contrast jitter (luma):* scale all coefficients by a random factor in [0.8, 1.2].
-- *Brightness jitter (luma):* add a random offset (up to ±200) to the DC coefficient only.
-- *Saturation jitter:* scale the Cb and Cr coefficients by a random factor in [0.8, 1.2].
-- *Gaussian noise:* add noise with standard deviation 0.1 to the normalized coefficients.
-- *Block dropout:* zero out 10 % of the 8 × 8 blocks at random (all 64 frequencies of a block together).
+## 8. References
 
-**Optimization settings:**
-
-| Setting | Value |
-|---|---|
-| Optimizer | SGD, momentum 0.9, Nesterov |
-| Learning-rate schedule | OneCycleLR, max LR 0.1 |
-| Weight decay | 1e-3 |
-| Loss | Cross-entropy with label smoothing 0.1 |
-| Dropout before the classifier | 0.5 |
-| Batch size / epochs | 128 / 100 |
-| Precision | Mixed precision (AMP) on GPU |
-| Seed | 0 |
-
-**Checkpointing and logging.** After every epoch the train/test loss and accuracy and the learning rate are appended to `history.json`. The checkpoint with the best test accuracy is saved to disk.
-
-**Evaluation outputs** (`evaluate_and_plot`). It reloads the best checkpoint, then saves: learning curves (loss, accuracy, learning rate), per-class accuracy, a normalized confusion matrix, example predictions (random and misclassified), mean DCT energy maps for Y/Cb/Cr, and a CSV of the most confused class pairs.
-
-### 7.4 How to run
-
-1. Upload `cifar10_jpegs.zip` (with `train/`, `test/`, optionally `train_aug/`) to the working directory and set `RAW_PATH` in `prepare_data.ipynb`.
-2. Run `prepare_data.ipynb`. It produces `cifar10_dct_64.npz` and `cifar10_dct_64_test_items.json`.
-3. (Optional) Run `build_model.ipynb` to check the architecture and the parameter count.
-4. Run `train_model.ipynb`. It trains, saves the best checkpoint, and writes the figures to the results folder.
-
-Requirements: Python 3, PyTorch, torchvision, NumPy, SciPy, Pillow, tqdm, matplotlib. A GPU is recommended.
-
-### 7.5 Results
-
-| Model | Parameters | Test accuracy | Inference time / throughput |
-|---|---|---|---|
-| RGB ResNet baseline | _to be filled_ | _to be filled_ | _to be filled_ |
-| DCT-domain `LateConcat` | 11,963,341 | 87.92 % | 0.5584 seconds / 0.0558 ms per image |
-
-
-### 7.6 Limitations
-
-- The test split is used to select the best checkpoint, so the reported test accuracy is slightly optimistic. A held-out validation split would give a cleaner estimate.
-- The coefficients are recomputed from decoded pixels (see the note in 7.1), not parsed from JPEG files, so the extraction cost is not the cost of JPEG parsing.
-- Images are upscaled from 32 × 32 to 64 × 64 before the DCT.
-
-## 8. Reference
+- Gueguen, L., Sergeev, A., Kadlec, B., Liu, R., & Yosinski, J. (2018). *Faster Neural Networks Straight from JPEG.* NeurIPS.
+- He, K., Zhang, X., Ren, S., & Sun, J. (2016). *Deep Residual Learning for Image Recognition.* CVPR.
+- Xu, K., Qin, M., Sun, F., Wang, Y., Chen, Y.-K., & Ren, F. (2020). *Learning in the Frequency Domain.* CVPR.
+- Park, J., & Johnson, J. (2023). *RGB No More: Minimally-Decoded JPEG Vision Transformers.* CVPR.
+- dos Santos, S. F., Sebe, N., & Almeida, J. (2023). *CNNs for JPEGs: A Study in Computational Cost.* arXiv:2309.11417.
+- Qi, S., Chamain, L. D., & Ding, Z. (2023). *End-to-End Optimization of JPEG-Based Deep Learning Process for Image Classification.* arXiv:2308.05840.
+- Zhang, H., Cisse, M., Dauphin, Y. N., & Lopez-Paz, D. (2018). *mixup: Beyond Empirical Risk Minimization.* ICLR.
+- Yun, S., Han, D., Oh, S. J., Chun, S., Choe, J., & Yoo, Y. (2019). *CutMix: Regularization Strategy to Train Strong Classifiers with Localizable Features.* ICCV.
