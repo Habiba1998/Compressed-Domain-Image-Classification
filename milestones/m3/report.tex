@@ -208,20 +208,11 @@ For every frequency-band configuration we keep a subset of the $64$ JPEG DCT coe
 \section{Results}
 \label{sec:results}
 
-
 \paragraph{Accuracy versus speed.}
 Table~\ref{tab:acc-vs-speed} compares the compressed-domain DCT classifier with the spatial-domain RGB ResNet-18 baseline on the $10{,}000$ CIFAR-10 test images. Besides top-1 accuracy and model size, it breaks the inference time into three stages: loading and decoding the JPEG files (\emph{Load/Dec.}), copying and preparing the data on the GPU (\emph{Copy/Prep}), and the forward pass itself (\emph{Pure Inf.}); their sum is the end-to-end time from JPEG file to predicted label. The last row gives the DCT classifier relative to the baseline.
 
 \begin{table}[H]
 \centering
-
-\begin{figure}[H]
-\centering
-\includegraphics[width=0.72\linewidth]{images/confusion_matrix_normalized.png}
-\caption{Normalized $10\times10$ confusion matrix of the DCT classifier on the CIFAR-10 test set (best-epoch checkpoint, $92.29\%$ accuracy). Errors are heavily concentrated between visually similar classes, primarily cat--dog ($0.08$ / $0.09$) and truck--automobile ($0.04$).}
-\label{fig:conf_matrix}
-\end{figure}
-
 \small
 \setlength{\tabcolsep}{4pt}
 \caption{Accuracy versus speed on the $10{,}000$-image CIFAR-10 test set (NVIDIA T4 GPU, batch size 128, FP16 mixed precision). End-to-End = Load/Dec.\ + Copy/Prep + Pure Inf. The RGB and DCT accuracies are the best-epoch checkpoint. The last row gives the DCT classifier relative to the RGB baseline.}
@@ -238,6 +229,28 @@ DCT vs.\ RGB & $-2.96$ pts & $+0.61$ & $0.55\times$ & $5.10\times$ & $1.17\times
 \bottomrule
 \end{tabular}}
 \end{table}
+
+\paragraph{End-to-end latency breakdown.}
+Figure~\ref{fig:e2e_breakdown} breaks down the total wall-clock time required to process all $10{,}000$ CIFAR-10 test images from disk to predicted label (batch size $128$, FP16 mixed precision). In the spatial-domain RGB ResNet-18 baseline ($6.18$\,s total), CPU data loading and full JPEG decoding dominate the pipeline at $4.92$\,s ($79.6\%$), while host-to-GPU transfer takes $0.05$\,s and pure GPU model inference takes $1.21$\,s. By bypassing the inverse DCT and RGB conversion, our compressed-domain DCT classifier cuts the loading and decoding stage nearly in half to $2.70$\,s ($1.83\times$ faster). Although transferring the coefficient tensors and preparing the split blocks on the GPU increases the copy/prep stage to $0.23$\,s and pure GPU inference rises slightly to $1.42$\,s, the substantial decoding savings reduce the overall end-to-end time to \textbf{$4.35$\,s}---a \textbf{$1.42\times$ speedup} ($29.7\%$ latency reduction).
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.78\linewidth]{images/end_to_end_breakdown.jpeg}
+\caption{End-to-end wall-clock time breakdown to process all $10{,}000$ CIFAR-10 test images (NVIDIA T4 GPU, batch size $128$, FP16 mixed precision). Skipping full RGB decoding reduces data loading and decoding from $4.92$\,s to $2.70$\,s, lowering total processing time from $6.18$\,s to $4.35$\,s ($1.42\times$ speedup) despite modest increases in host-to-GPU copy/prep ($0.23$\,s vs.\ $0.05$\,s) and pure model inference ($1.42$\,s vs.\ $1.21$\,s).}
+\label{fig:e2e_breakdown}
+\end{figure}
+
+\paragraph{Per-class performance and confusion patterns.}
+Figure~\ref{fig:conf_matrix} shows the normalized $10\times10$ confusion matrix of the DCT classifier on the $10{,}000$ CIFAR-10 test images (best-epoch checkpoint, $92.29\%$ top-1 accuracy). The model performs strongly on vehicles and classes with distinct silhouettes—achieving $0.97$ on automobile, $0.96$ on ship, $0.95$ on frog and horse, and $0.94$ on airplane and deer. Most misclassifications are concentrated between visually similar categories, particularly cat ($0.80$) and dog ($0.85$), where $8\%$ of cats are predicted as dogs and $9\%$ of dogs are predicted as cats, alongside truck ($0.93$) occasionally confused with automobile ($4\%$).
+
+\begin{figure}[h]
+\centering
+\includegraphics[width=0.72\linewidth]{images/confusion_matrix_normalized.png}
+\caption{Normalized $10\times10$ confusion matrix of the DCT classifier on the CIFAR-10 test set (best-epoch checkpoint, $92.29\%$ accuracy). Errors are heavily concentrated between visually similar classes, primarily cat--dog ($0.08$ / $0.09$) and truck--automobile ($0.04$).}
+\label{fig:conf_matrix}
+\end{figure}
+
+
 
 \subsection{Ablation Studies}
 \label{sec:ablation}
